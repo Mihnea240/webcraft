@@ -42,7 +42,7 @@ export class RenderPipeline {
     public textureDescriptorsNode!: Three.StorageBufferNode<typeof TslTextureType>;
 
     // Color & MERS Atlas Texture Bindings
-    public terrainTexture!: Three.Data3DTexture;
+    public terrainTexture!: Three.DataArrayTexture;
     public indexBuffer!: Three.BufferAttribute;
 
     constructor(
@@ -69,7 +69,7 @@ export class RenderPipeline {
         // 2. Initial 3D atlas texture matching target atlas dimensions
         const [atlasWidth, atlasHeight] = Constants.ATLAS_DIMENSIONS;
         const defaultLayers = 2;
-        this.terrainTexture = new Three.Data3DTexture(
+        this.terrainTexture = new Three.DataArrayTexture(
             new Uint8Array(atlasWidth * atlasHeight * defaultLayers * 4),
             atlasWidth,
             atlasHeight,

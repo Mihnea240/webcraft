@@ -1,5 +1,5 @@
-import { Player, PlayerData } from "@engine/player";
-import { compose, event, query, shadowRoot, shadowStyle } from 'web-components';
+import { Player, PlayerMetadata } from "@engine/player";
+import { compose, event, query, reflect, shadowRoot, shadowStyle } from 'web-components';
 
 @compose("webcraft-player")
 export class WebcraftPlayer extends HTMLElement {
@@ -38,6 +38,12 @@ export class WebcraftPlayer extends HTMLElement {
 
 	@query("#canvas")
 	accessor canvas!: HTMLCanvasElement;
+
+	@reflect("player-id")
+	accessor playerId = "player-1";
+
+	@reflect("name")
+	accessor playerName = "Steve";
 
 	public player!: Player;
 	private handleResize = () => {
@@ -94,10 +100,8 @@ export class WebcraftPlayer extends HTMLElement {
 	}
 
 	connectedCallback() {
-		const playerData = new PlayerData();
-		playerData.name = "Steve";
-		
-		this.player = new Player(this, playerData);
+		const metadata = new PlayerMetadata(this.playerId, this.playerName);
+		this.player = new Player(this, metadata);
 
 		// Defer to ensure parent webcraft-world has finished upgrading and listening
 		setTimeout(() => {

@@ -1,38 +1,40 @@
 import { ResourcePack } from "src/engine/resource_manager/RP";
-import { PlayerRegistry } from "./playerRegistry";
-import { SceneManager } from "./sceneManager";
+import { SceneManager } from "./scene/sceneManager";
 
 import { Player } from "@engine/player";
-import Stats from "three/addons/libs/stats.module.js";
-import * as THREE from "three/webgpu";
 
 import { BlockRefrence } from "@engine/block/blockRefrence";
 import { Chunk } from "../chunk";
 import { ChunkManager } from "../chunk/chunkManager";
+import { PlayerRegistry } from "../player/playerRegistry";
 import { BlockDescriptor, BlockPermutationRegistry, BlockTypeRegistry } from "../resource_manager/registry/blockTypeRegistry";
 import { Raycaster } from "./dda";
+import { WorldDatabaseManager } from "./io/worldDatabaseManager";
+import { WorldIDB } from "./io/worldIDB";
+import { WorldMetadata } from "./worldMetadata";
 
 export class World {
 	playerRegistry = new PlayerRegistry();
 	sceneManager = new SceneManager();
-	chunkManager: ChunkManager;
+	chunkManager = new ChunkManager(this);
 	rayCaster = new Raycaster(this);
+	worldIDB = new WorldIDB(this);
+	worldDatabaseManager = new WorldDatabaseManager(this);
+	metadata: WorldMetadata;
 
-	readonly blockCursor: BlockRefrence;
+	readonly blockCursor = new BlockRefrence(this);
 
 	public resourcePack!: ResourcePack;
 	private lastTime = 0;
-	private stats?: Stats;
 
-	constructor() {
-		this.chunkManager = new ChunkManager(this);
-		this.blockCursor = new BlockRefrence(this);
-
+	constructor(worldMetadata: WorldMetadata = new WorldMetadata("default")) {
+		this.metadata = worldMetadata;
 	}
 
 	setResourcePack(resourcePack: ResourcePack) {
 		this.resourcePack = resourcePack;
 		this.chunkManager.initMaterial();
+		this.sceneManager.setOptions(this.sceneManager.options, resourcePack.pipeline);
 
 		this.init();
 	}
@@ -41,49 +43,18 @@ export class World {
 		const { scene, renderer } = this.sceneManager;
 		await renderer.init();
 
-		// scene.background = new THREE.Color(0x87ceeb); // Sky blue background
 		renderer.shadowMap.enabled = false;
-
-		// Display color texture atlas layer on plane (layer 0)
-		if (this.resourcePack?.pipeline) {
-			const planeGeometry = new THREE.PlaneGeometry(10, 10);
-
-			const colorQuad = new THREE.Mesh(
-				planeGeometry,
-				this.resourcePack.pipeline.createAtlasPlaneMaterial(0)
-			);
-			colorQuad.position.set(0, 5, -15);
-			scene.add(colorQuad);
-		}
-
-		// const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
-		// scene.add(ambientLight);
 
 		// Pre-compile terrain shader in background matching full scene state
 		if (this.chunkManager.chunkMaterial && this.resourcePack?.pipeline) {
 			this.resourcePack.pipeline.precompile(renderer, this.chunkManager.chunkMaterial, scene).catch(console.error);
 		}
 
-		const gridHelper = new THREE.GridHelper(64, 64, 0xff4444, 0x444444);
-		gridHelper.position.set(16, 0.01, 16);
-		scene.add(gridHelper);
-
-		// FPS / Performance Tracker
-		if (typeof document !== "undefined" && !this.stats) {
-			this.stats = new Stats();
-			this.stats.showPanel(0); // 0: fps, 1: ms, 2: mb
-			this.stats.dom.style.position = "absolute";
-			this.stats.dom.style.top = "10px";
-			this.stats.dom.style.left = "10px";
-			this.stats.dom.style.zIndex = "99999";
-			document.body.appendChild(this.stats.dom);
-		}
-
 		renderer.setAnimationLoop(this.renderLoop.bind(this));
 	}
 
 	renderLoop(time: number) {
-		this.stats?.begin();
+		this.sceneManager.beginFrame();
 
 		const delta = time ? (time - this.lastTime) / 1000 : 0;
 		this.lastTime = time || 0;
@@ -92,7 +63,7 @@ export class World {
 
 		this.sceneManager.render(this.playerRegistry, delta);
 
-		this.stats?.end();
+		this.sceneManager.endFrame();
 	}
 
 	getBlock(x: number, y: number, z: number): BlockRefrence {
@@ -102,6 +73,7 @@ export class World {
 	addPlayer(player: Player) {
 		player.setWorld(this);
 		this.playerRegistry.addPlayer(player);
+		this.worldDatabaseManager.hydratePlayer(player);
 	}
 
 	removePlayer(player: Player) {
@@ -116,7 +88,8 @@ export class World {
 		let typeId = typeRegistry.keyToId(name);
 
 		if (typeId === undefined) {
-			throw new Error(`BlockType not found for "${name}"`);
+			console.error(`Block type "${name}" not found in registry.`);
+			return 0;
 		}
 
 		const blockType = typeRegistry.get(typeId)!;

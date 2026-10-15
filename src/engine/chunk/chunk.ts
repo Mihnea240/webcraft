@@ -36,9 +36,9 @@ export class Chunk {
         return Chunk.compressPosition(x, y, z);
     }
 
-    markDirty() {
+    markDirty(forSave: boolean = true) {
         this.status = ChunkState.Dirty;
-        this.world.chunkManager.markDirty(this);
+        this.world.chunkManager.markDirty(this, forSave);
     }
 
     constructor(public world: World, public worldPosition: [number, number, number]) {
@@ -104,7 +104,6 @@ export class Chunk {
         }
 
         this.data!.set(x, y, z, palletId);
-        console.log(`Placed block at (${x}, ${y}, ${z}) with descriptor ${descriptor} and palletId ${palletId}, ${this.data!.get(x, y, z)}`);
         this.markDirty();
     }
 

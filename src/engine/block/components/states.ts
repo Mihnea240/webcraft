@@ -97,6 +97,26 @@ export class BlockStates extends BlockComponent {
         return (temp[0] & 0xFFFF0000) >>> 0;
     }
 
+    decode(stateValue: number): Record<string, any> {
+        if (!this.packer || stateValue === 0) return {};
+
+        const temp = new Uint32Array(1);
+        temp[0] = stateValue;
+        this.packer.setBuffer(temp.buffer);
+        const view = this.packer.view;
+
+        const result: Record<string, any> = {};
+        
+        for(const [name, id] of this.stateNameToId.entries()) {
+            const bitVal = view[name];
+            const stateValues = this.getStateValues(id);
+
+            result[name] = stateValues[bitVal];
+        }
+
+        return result;
+    }
+
     createPacker() {
         if (this.states.length === 0) return;
         this.packer = new DataViewPacker(new Struct(this.fields));

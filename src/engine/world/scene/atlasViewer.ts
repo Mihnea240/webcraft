@@ -1,7 +1,7 @@
+import { AtlasRegistry } from "src/engine/resource_manager/registry";
 import { float, texture, userData, uv, vec3 } from "three/tsl";
 import * as ThREE from "three/webgpu";
-import { AtlasRegistry } from "../resource_manager/registry";
-import { World } from "./world";
+import { World } from "../world";
 
 
 export class AtlasViewer {
@@ -28,7 +28,7 @@ export class AtlasViewer {
         const terrainTexture = world.resourcePack.pipeline.terrainTexture;
         const layerCount = atlasRegistry.storage.size;
 
-        this.quadMaterial.colorNode = texture(terrainTexture, vec3(uv().x, uv().y.oneMinus(), float(userData("layer", "int"))));
+        this.quadMaterial.colorNode = texture(terrainTexture, vec3(uv().x, uv().y.oneMinus(), (float as any)(userData("layer", "int"))));
 
         for (let layerIndex = 0; layerIndex < layerCount; layerIndex++) {
             const quadGeometry = new ThREE.PlaneGeometry(10, 10);

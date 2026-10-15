@@ -6,7 +6,6 @@ import { ChunkDataStruct, QuadStruct } from "../packing_schemas";
 import * as Constants from "@engine/resource_manager/constants";
 import { createTerrainMaterial } from "../render/shaders/terrain/main.tsl";
 import { Chunk, ChunkState, getChunkSpatialKey } from "./chunk";
-import { ChunkLoader } from "./chunkLoaders/base";
 import { ChunkMesher } from "./mesher";
 
 import * as Three from 'three/webgpu';
@@ -22,7 +21,6 @@ const ChunkBoundingBox = new Three.Box3(
 export class ChunkManager { 
     chunkRegistry = new ChunkRenderRegistry();
     chunkMesher = new ChunkMesher();
-    chunkLoader!: ChunkLoader;
 
     quadBuffer: Three.StorageBufferAttribute;
     chunkBuffer: Three.StorageBufferAttribute;
@@ -34,6 +32,7 @@ export class ChunkManager {
 
     loadedChunks = new Map<number, Chunk>();
     dirtyChunks = new Set<Chunk>();
+    unsavedChunks = new Set<Chunk>();
     
     constructor(public world: World) {
 
@@ -110,8 +109,17 @@ export class ChunkManager {
         return this.getChunkAt(chunkX, chunkY, chunkZ);
     }
 
-    markDirty(chunk: Chunk) {
+    markDirty(chunk: Chunk, forSave: boolean = false) {
         this.dirtyChunks.add(chunk);
+        if (forSave) {
+            this.unsavedChunks.add(chunk);
+        }
+    }
+
+    getAndClearUnsavedChunks(): Chunk[] {
+        const chunks = Array.from(this.unsavedChunks);
+        this.unsavedChunks.clear();
+        return chunks;
     }
 
     addChunk(chunk: Chunk) {
@@ -121,6 +129,7 @@ export class ChunkManager {
 
     removeChunk(chunk: Chunk) {
         this.dirtyChunks.delete(chunk);
+        this.unsavedChunks.delete(chunk);
         const hash = chunk.getHash();
         const movedChunkId = this.chunkRegistry.unregisterChunk(chunk);
         this.loadedChunks.delete(hash);

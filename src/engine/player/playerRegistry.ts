@@ -1,10 +1,10 @@
 import { Player } from "../player/player";
 
-export class PlayerRegistry{
+export class PlayerRegistry {
     players: Map<string, Player> = new Map();
 
     addPlayer(player: Player): void {
-        this.players.set(player.id(), player);
+        this.players.set(player.metadata.id, player);
     }
 
     getPlayer(id: string): Player | undefined {
@@ -12,10 +12,10 @@ export class PlayerRegistry{
     }
 
     removePlayer(player: Player): void {
-        this.players.delete(player.id());
+        this.players.delete(player.metadata.id);
     }
 
     *getPlayers() {
-        yield *this.players.values();
+        yield* this.players.values();
     }
 }

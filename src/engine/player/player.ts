@@ -1,13 +1,14 @@
 import { World } from "@engine/world";
 import { WebcraftPlayer } from "@web_components";
-import { PlayerData as PlayerInfo } from "./playerData";
 
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import * as THREE from "three/webgpu";
 import { Ray, RaycastHit } from "../world/dda";
 
+import { PlayerMetadata } from "./playerMetadata";
+
 export class Player {
-	private readonly _id: string;
+	public readonly metadata: PlayerMetadata;
 	private world: World | null = null;
 	public camera: THREE.PerspectiveCamera;
 	public controls: PointerLockControls;
@@ -29,19 +30,15 @@ export class Player {
 
 	constructor(
 		public readonly webcraftPlayer: WebcraftPlayer,
-		public readonly info: PlayerInfo
+		metadata: PlayerMetadata = new PlayerMetadata()
 	) {
-		this._id = crypto.randomUUID();
+		this.metadata = metadata;
 		this.canvasTarget = new THREE.CanvasTarget(webcraftPlayer.canvas);
 
 		this.camera = new THREE.PerspectiveCamera(75, 1, 0.1, 3000); 
 		this.camera.lookAt(new THREE.Vector3(0, 0, -1));
 
 		this.controls = new PointerLockControls(this.camera, webcraftPlayer);
-	}
-
-	public id(): string {
-		return this._id;
 	}
 
 	public getWorld(): World | null {
@@ -146,10 +143,8 @@ export class Player {
 		const hit = this.raycastBlock();
 		if (hit) {
 			this.world!.sceneManager.showSelectionMesh(hit);
-			console.log(`Block hit at: (${hit.block.worldX}, ${hit.block.worldY}, ${hit.block.worldZ})`);
 		} else {
 			this.world!.sceneManager.showSelectionMesh(undefined);
-			console.log("No block hit");
 		}
 	}
 

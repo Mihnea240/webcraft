@@ -31,7 +31,7 @@ export interface TerrainShaderNodes {
     cubesStorageNode: Three.StorageBufferNode<"struct">;
     texturesStorageNode: Three.StorageBufferNode<typeof TslTextureType>;
     chunksStorageNode: Three.StorageBufferNode<typeof TslChunkDataStruct>;
-    terrainTexture: Three.Data3DTexture;
+    terrainTexture: Three.DataArrayTexture;
 }
 
 const quadOffset = uint(0); 
