@@ -25,6 +25,7 @@ export class World {
 	readonly blockCursor = new BlockRefrence(this);
 
 	public resourcePack!: ResourcePack;
+	public isWorldLoaded = false;
 	private lastTime = 0;
 
 	constructor(worldMetadata: WorldMetadata = new WorldMetadata("default")) {
@@ -34,7 +35,7 @@ export class World {
 	setResourcePack(resourcePack: ResourcePack) {
 		this.resourcePack = resourcePack;
 		this.chunkManager.initMaterial();
-		this.sceneManager.setOptions(this.sceneManager.options, resourcePack.pipeline);
+		this.sceneManager.setOptions(this.sceneManager.options, resourcePack.gpuResources);
 
 		this.init();
 	}
@@ -46,8 +47,8 @@ export class World {
 		renderer.shadowMap.enabled = false;
 
 		// Pre-compile terrain shader in background matching full scene state
-		if (this.chunkManager.chunkMaterial && this.resourcePack?.pipeline) {
-			this.resourcePack.pipeline.precompile(renderer, this.chunkManager.chunkMaterial, scene).catch(console.error);
+		if (this.chunkManager.chunkMaterial && this.resourcePack?.gpuResources) {
+			this.resourcePack.gpuResources.precompile(renderer, this.chunkManager.chunkMaterial, scene).catch(console.error);
 		}
 
 		renderer.setAnimationLoop(this.renderLoop.bind(this));
@@ -114,6 +115,9 @@ export class World {
 
 	// Placeholder for future world loading logic
 	loadWorld() {
+		if (this.isWorldLoaded) return;
+		this.isWorldLoaded = true;
+
 		for (let i = 0; i < 10; i++) {
 			for (let j = 0; j < 10; j++) {
 				const chunk = new Chunk(this, [i, 0, j]);

@@ -96,49 +96,4 @@ export class AtlasTileRegistry extends ResourceRegistry<Uint16Array, any> {
 
         return 0;
     }
-
-    // --- Override Buffer Checkout/Import for Both Storage Units ---
-
-    public override checkoutBuffers(): ArrayBuffer[] {
-        return [
-            (this.storage as any).checkoutBuffer(),
-            this.variationStorage.checkoutBuffer()
-        ];
-    }
-
-    public override importBuffers(buffers: ArrayBuffer[], writePointers?: number[]): void {
-        const mainLength = writePointers ? writePointers[0] : this.storage.writePointer();
-        const variationLength = writePointers ? writePointers[1] : this.variationWritePointer;
-        
-        (this.storage as any).importBuffer(buffers[0], mainLength);
-        this.variationStorage.importBuffer(buffers[1], variationLength);
-    }
-
-    // --- Override Metadata Export/Import for Variation Write Pointer ---
-
-    public override exportMetadata() {
-        const base = super.exportMetadata();
-        return {
-            ...base,
-            variationStorageMetadata: {
-                length: this.variationWritePointer,
-                storageMetadata: this.variationStorage.exportMetadata()
-            }
-        };
-    }
-
-    public override importMetadata(state: {
-        mappings: [string, number][];
-        storageMetadata: any;
-        variationStorageMetadata?: {
-            length: number;
-            storageMetadata: any;
-        };
-    }): void {
-        super.importMetadata(state);
-        if (state.variationStorageMetadata) {
-            this.variationWritePointer = state.variationStorageMetadata.length;
-            this.variationStorage.importMetadata(state.variationStorageMetadata.storageMetadata);
-        }
-    }
 }

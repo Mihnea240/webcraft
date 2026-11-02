@@ -1,43 +1,33 @@
-import { ResourceRegistry } from "../registry/resourceRegistry";
+import { BaseRegistryDelta } from "../delta/baseDelta";
 
-export interface PackedRegistryPayload {
-    metadata: Record<string, any>;
-    bufferCounts: Record<string, number>;
+export interface PackedRegistryDelta {
+    deltas: Record<string, BaseRegistryDelta>;
     buffers: ArrayBuffer[];
 }
 
 /**
- * Packs metadata and checks out all underlying transferable buffers for a dictionary of registries.
+ * Extracts transferable binary buffers from delta class proxies without any type checks.
  */
-export function packRegistries(registries: Record<string, ResourceRegistry<any, any>>): PackedRegistryPayload {
-    const metadata: Record<string, any> = {};
+export function packDeltas(deltas: Record<string, BaseRegistryDelta>): PackedRegistryDelta {
     const buffers: ArrayBuffer[] = [];
-    const bufferCounts: Record<string, number> = {};
 
-    for (const [key, registry] of Object.entries(registries)) {
-        metadata[key] = registry.exportMetadata();
-        const registryBuffers = registry.checkoutBuffers();
-        buffers.push(...registryBuffers);
-        bufferCounts[key] = registryBuffers.length;
+    for (const delta of Object.values(deltas)) {
+        buffers.push(...delta.getTransferables());
     }
 
-    return { metadata, bufferCounts, buffers };
+    return { deltas, buffers };
 }
 
 /**
- * Imports metadata and re-attaches/binds returned binary buffers for a dictionary of registries.
+ * Applies delta class proxies directly to target registries.
  */
-export function unpackRegistries(
-    registries: Record<string, ResourceRegistry<any, any>>,
-    payload: { metadata: Record<string, any>; bufferCounts: Record<string, number>; buffers: ArrayBuffer[] }
+export function applyDeltas(
+    registries: Record<string, any>,
+    deltas: Record<string, BaseRegistryDelta>
 ): void {
-    let bufferIndex = 0;
-    for (const [key, registry] of Object.entries(registries)) {
-        const count = payload.bufferCounts[key] || 0;
-        const registryBuffers = payload.buffers.slice(bufferIndex, bufferIndex + count);
-        bufferIndex += count;
-
-        registry.importMetadata(payload.metadata[key]);
-        registry.importBuffers(registryBuffers);
+    for (const [key, delta] of Object.entries(deltas)) {
+        if (registries[key]) {
+            delta.apply(registries[key]);
+        }
     }
 }

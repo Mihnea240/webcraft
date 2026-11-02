@@ -303,6 +303,11 @@ export class ChunkMesher {
     }
 
     mesh() {
+        this.writePointer = 0;
+        if (!this.chunk || !this.chunk.data) {
+            return new Uint32Array(0);
+        }
+
         this.createCullingLayerMapping();
         this.sliceChunk();
         this.completeWithNeighbours();

@@ -1,5 +1,4 @@
 import { WorkerEventType } from "./worker/workerDataProtocol";
-import { packRegistries, unpackRegistries, PackedRegistryPayload } from "./worker/payloadPacker";
 
 export class WorkerEntryPoint {
     private static instance: WorkerEntryPoint | null = null;
@@ -28,60 +27,36 @@ export class WorkerEntryPoint {
     }
 
     /**
-     * Prepares and checks out transferable buffers from a registry dictionary
+     * Dispatches pack ZIP to worker to parse assets in isolation and return deltas.
      */
-    public preparePayload(registries: Record<string, any>): PackedRegistryPayload {
-        return packRegistries(registries);
-    }
-
-    /**
-     * Binds returned buffers and metadata back into a registry dictionary
-     */
-    public interpretPayload(
-        registries: Record<string, any>,
-        payload: PackedRegistryPayload
-    ): void {
-        unpackRegistries(registries, payload);
-    }
-
-    /**
-     * Dispatches a parsing workload to the persistent background worker.
-     * If a transaction is already running, it queues and awaits it sequentially.
-     */
-    public async executeWorkload(
-        payload: PackedRegistryPayload,
+    public async parsePackToDeltas(
         zipBuffer: ArrayBuffer,
-        eventType: WorkerEventType
-    ): Promise<PackedRegistryPayload> {
-        // Queue/lock sequential access to the worker to protect transferable buffer ownership
+        packUrl?: string
+    ): Promise<{ deltas: Record<string, any>; buffers: ArrayBuffer[] }> {
         while (this.activePromise) {
             await this.activePromise;
         }
 
-        const promise = new Promise<PackedRegistryPayload>((resolve, reject) => {
+        const promise = new Promise<{ deltas: Record<string, any>; buffers: ArrayBuffer[] }>((resolve, reject) => {
             const request = {
-                type: eventType,
-                zipBuffer,
-                metadata: payload.metadata,
-                bufferCounts: payload.bufferCounts,
-                buffers: payload.buffers
+                type: WorkerEventType.PARSE_RESOURCE_PACK,
+                packUrl,
+                zipBuffer
             };
 
-            const transferables: Transferable[] = [zipBuffer, ...payload.buffers];
-            this.worker.postMessage(request, transferables);
+            this.worker.postMessage(request, [zipBuffer]);
 
             this.worker.onmessage = (event: MessageEvent<any>) => {
-                this.activePromise = null; // Release the lock
+                this.activePromise = null;
                 resolve(event.data);
             };
 
             this.worker.onerror = (error) => {
-                this.activePromise = null; // Release the lock on failure
+                this.activePromise = null;
                 reject(error);
             };
         });
 
-        // Set the active transaction lock
         this.activePromise = promise;
         return promise;
     }

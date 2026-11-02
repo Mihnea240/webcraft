@@ -1,7 +1,7 @@
 import { StorageUnit } from "../memory_management/storageUnit";
 
 export abstract class ResourceRegistry<ElementType, MetaType = void, KeyType = string> {
-    protected readonly keyToIdMap = new Map<KeyType, number>();
+    public readonly keyToIdMap = new Map<KeyType, number>();
 
     public storage: StorageUnit<ElementType, MetaType>;
 
@@ -123,42 +123,6 @@ export abstract class ResourceRegistry<ElementType, MetaType = void, KeyType = s
                 return;
             }
             current = current.parent;
-        }
-    }
-
-    // --- Export / Import Protocol (Excluding Binary Buffers) ---
-
-    public exportMetadata() {
-        return {
-            mappings: Array.from(this.keyToIdMap.entries()),
-            storageMetadata: this.storage.exportMetadata()
-        };
-    }
-
-    public importMetadata(state: {
-        mappings: [KeyType, number][];
-        storageMetadata: any;
-    }): void {
-        this.storage.importMetadata(state.storageMetadata);
-        this.keyToIdMap.clear();
-        for (const [key, id] of state.mappings) {
-            this.keyToIdMap.set(key, id);
-        }
-    }
-
-    // --- Buffer checkout and import ---
-
-    public checkoutBuffers(): ArrayBuffer[] {
-        if ('checkoutBuffer' in this.storage) {
-            return [(this.storage as any).checkoutBuffer()];
-        }
-        return [];
-    }
-
-    public importBuffers(buffers: ArrayBuffer[], writePointers?: number[]): void {
-        if ('importBuffer' in this.storage && buffers.length > 0) {
-            const length = writePointers ? writePointers[0] : this.storage.writePointer();
-            (this.storage as any).importBuffer(buffers[0], length);
         }
     }
 

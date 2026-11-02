@@ -5,15 +5,13 @@ export const enum WorkerEventType {
 
 export interface WorkerRequest {
     type: WorkerEventType.PARSE_RESOURCE_PACK;
+    packUrl?: string;
     zipBuffer: ArrayBuffer;
-    metadata: Record<string, any>;
-    bufferCounts: Record<string, number>;
-    buffers: ArrayBuffer[];
 }
 
 export interface WorkerResponse {
     type: WorkerEventType.RESOURCE_PACK_PARSED;
-    metadata: Record<string, any>;
-    bufferCounts: Record<string, number>;
+    packUrl?: string;
+    deltas: Record<string, any>;
     buffers: ArrayBuffer[];
 }

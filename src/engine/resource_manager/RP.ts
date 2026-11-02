@@ -8,9 +8,12 @@ import { CubeGeometryRegistry } from './registry/cubeGeometryRegistry';
 import { WorkerEventType } from './worker/workerDataProtocol';
 import { WorkerEntryPoint } from './workerEntryPoint';
 
-import { RenderPipeline } from '@engine/render/pipeline';
+import { GPUResourceManager } from '@engine/render/gpuResourceManager';
 import { BlockMapper } from './parsers/blockMapper';
 import { CullingLayerRegistry, CullingRegistry } from './registry/cullingRegistry';
+import { PackCacheManager } from './cache/packCacheManager';
+import { applyDeltas } from './worker/payloadPacker';
+import { BaseRegistryDelta, restoreDeltaFromCacheRecord } from './delta';
 
 export interface ResourcePackData {
     name: string;
@@ -26,7 +29,15 @@ export class ResourcePack {
     
     public parent?: ResourcePack;
     public metadata!: ResourcePackData;
-    public pipeline!: RenderPipeline;
+    public gpuResources!: GPUResourceManager;
+
+    public get pipeline(): GPUResourceManager {
+        return this.gpuResources;
+    }
+
+    public set pipeline(val: GPUResourceManager) {
+        this.gpuResources = val;
+    }
 
     // Store registries keyed by their Class Constructor type
     public readonly registries = new Map<RegistryConstructor, any>();
@@ -57,13 +68,13 @@ export class ResourcePack {
         this.registries.set(CullingLayerRegistry, new CullingLayerRegistry());
         this.registries.set(CullingRegistry, new CullingRegistry());
 
-        this.pipeline = new RenderPipeline(this);
+        this.gpuResources = new GPUResourceManager(this);
     }
 
     linkedClone(newUrl: string): ResourcePack {
         const clone = new ResourcePack(newUrl);
         clone.parent = this;
-        clone.pipeline = this.pipeline;
+        clone.gpuResources = this.gpuResources;
 
         // Clone each registry using its constructor type dynamically
         for (const [Ctor, registry] of this.registries.entries()) {
@@ -135,7 +146,7 @@ export class ResourcePack {
         typeRegistry.bindToRp(this);
 
         // 6. Synchronize newly unpacked binary registry data to GPU pipeline storage buffers and textures
-        this.pipeline?.syncFromRegistries();
+        this.gpuResources?.syncFromRegistries();
     }
 
     private async extractMetadata() {
@@ -160,9 +171,6 @@ export class ResourcePack {
     }
 
     private async parseAssets() {
-        const entryPoint = WorkerEntryPoint.getInstance();
-
-        // Map constructors to the string keys expected by the worker protocol
         const registries = {
             blockTextures: this.get(BlockTextureRegistry),
             atlasTiles: this.get(AtlasTileRegistry),
@@ -171,14 +179,29 @@ export class ResourcePack {
             blockModels: this.get(BlockModelRegistry)
         };
 
-        const payload = entryPoint.preparePayload(registries);
+        // Check IndexedDB cache first
+        const cached = await PackCacheManager.getPackDeltas(this.packUrl);
+        if (cached) {
+            console.log(`[ResourcePack] Loaded delta from IndexedDB cache for: ${this.packUrl}`);
+            applyDeltas(registries, cached.deltas);
+            return;
+        }
 
-        const result = await entryPoint.executeWorkload(
-            payload,
-            this.zipBuffer,
-            WorkerEventType.PARSE_RESOURCE_PACK
-        );
+        // Cache miss: dispatch ZIP slice to worker
+        const entryPoint = WorkerEntryPoint.getInstance();
+        const zipCopy = this.zipBuffer.slice(0);
 
-        entryPoint.interpretPayload(registries, result);
+        const result = await entryPoint.parsePackToDeltas(zipCopy, this.packUrl);
+
+        // Rehydrate worker postMessage payload into active executable delta proxies
+        const executableDeltas: Record<string, BaseRegistryDelta> = {};
+        for (const [key, deltaRecord] of Object.entries(result.deltas)) {
+            executableDeltas[key] = restoreDeltaFromCacheRecord(deltaRecord);
+        }
+
+        applyDeltas(registries, executableDeltas);
+
+        // Cache deltas in IndexedDB for instant warm loads
+        await PackCacheManager.savePackDeltas(this.packUrl, this.metadata, executableDeltas);
     }
 }

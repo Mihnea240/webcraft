@@ -6,7 +6,7 @@ import { CubeGeometryRegistry } from '../resource_manager/registry/cubeGeometryR
 import { ResourcePack } from '../resource_manager/RP';
 
 import * as Constants from "@engine/resource_manager/constants";
-import { storage, struct, texture3D, uv, vec3 } from 'three/tsl';
+import { int, storage, struct, texture, uv, vec2 } from 'three/tsl';
 
 import { TSLPacker } from 'bitpacker';
 import { ChunkDataStruct, CubeStruct, QuadStruct, RandomOffsetStruct, TextureStruct } from '../packing_schemas';
@@ -23,8 +23,6 @@ export const TslCubeType = struct({
     data: 'array<vec4<u32>, 3>'
 }, "CubeStruct");
 
-
-
 export const TslQuadType = quadPacker.getStorageBufferType() as "uvec4";
 export const TslTextureType = texturePacker.getStorageBufferType() as "uvec2";
 export const TslChunkDataStruct = struct({
@@ -33,7 +31,11 @@ export const TslChunkDataStruct = struct({
     z: "int",
 }, "ChunkDataStruct");
 
-export class RenderPipeline {
+/**
+ * Manages GPU buffers, TSL storage nodes, and texture arrays for the terrain rendering pipeline.
+ * Binds directly to binary registry data without dummy stubs.
+ */
+export class GPUResourceManager {
     // --- GPU Storage Attributes & TSL Storage Nodes ---
     public cubeBuffer!: Three.StorageBufferAttribute;
     public cubesNode!: Three.StorageBufferNode<"struct">;
@@ -41,34 +43,44 @@ export class RenderPipeline {
     public textureDescriptorsBuffer!: Three.StorageBufferAttribute;
     public textureDescriptorsNode!: Three.StorageBufferNode<typeof TslTextureType>;
 
-    // Color & MERS Atlas Texture Bindings
+    // Color & MERS Atlas Texture Array Binding (DataArrayTexture)
     public terrainTexture!: Three.DataArrayTexture;
     public indexBuffer!: Three.BufferAttribute;
+    public dummyPosition = new Three.BufferAttribute(new Float32Array(3), 3);
 
-    constructor(
-        public resourcePack: ResourcePack,
-    ) {
-        // this.dummyPositionBuffer = new Three.BufferAttribute(new Float32Array(Constants.QUAD_BUFFER_BLOCK_SIZE * 4 * 3), 3);
+    constructor(public resourcePack?: ResourcePack) {
+        this.indexBuffer = this.createIndexBuffer(Constants.INITIAL_QUAD_BUFFER_SIZE / 4);
+        this.indexBuffer.needsUpdate = true;
 
-        // 1. Initial minimal stubs (at least 2 elements so Three.js infers array<T> storage buffer)
+        this.initFallbackBuffers();
+
+        if (resourcePack) {
+            const cubeBuf = resourcePack.get(CubeGeometryRegistry).storage.buffer;
+            if (cubeBuf.byteLength > 0) {
+                this.syncFromRegistries(resourcePack);
+            }
+        }
+    }
+
+    /**
+     * Initializes minimal fallback buffers if instantiated before a resource pack is available.
+     */
+    private initFallbackBuffers(): void {
+        const [atlasWidth, atlasHeight] = Constants.ATLAS_DIMENSIONS;
+        const defaultLayers = 1;
+
         this.cubeBuffer = new Three.StorageBufferAttribute(
-            new Uint32Array(CubeStruct.bucketStride * 2), 
+            new Uint32Array(CubeStruct.bucketStride),
             CubeStruct.bucketStride
         );
         this.cubesNode = storage(this.cubeBuffer, TslCubeType, 1);
 
         this.textureDescriptorsBuffer = new Three.StorageBufferAttribute(
-            new Uint32Array(TextureStruct.bucketStride * 2), 
+            new Uint32Array(TextureStruct.bucketStride),
             TextureStruct.bucketStride
         );
-        this.textureDescriptorsNode = storage(
-            this.textureDescriptorsBuffer,
-            TslTextureType, 1
-        );
+        this.textureDescriptorsNode = storage(this.textureDescriptorsBuffer, TslTextureType, 1);
 
-        // 2. Initial 3D atlas texture matching target atlas dimensions
-        const [atlasWidth, atlasHeight] = Constants.ATLAS_DIMENSIONS;
-        const defaultLayers = 2;
         this.terrainTexture = new Three.DataArrayTexture(
             new Uint8Array(atlasWidth * atlasHeight * defaultLayers * 4),
             atlasWidth,
@@ -78,60 +90,76 @@ export class RenderPipeline {
         this.terrainTexture.minFilter = Three.NearestMipmapLinearFilter;
         this.terrainTexture.magFilter = Three.NearestFilter;
         this.terrainTexture.needsUpdate = true;
-
-        this.indexBuffer = this.createIndexBuffer(Constants.INITIAL_QUAD_BUFFER_SIZE / 4);
-        this.indexBuffer.needsUpdate = true;
     }
 
     /**
-     * Directly binds decoded binary buffers from registries into the GPU storage nodes (zero-copy).
-     * The shader pipeline is already precompiled, so this updates bindings without recompilation.
+     * Directly binds decoded binary buffers from registries into the GPU storage nodes and creates the DataArrayTexture.
      */
-    public syncFromRegistries(): void {
-        const blockTextureRegistry = this.resourcePack.get(BlockTextureRegistry);
-        const cubeGeometryRegistry = this.resourcePack.get(CubeGeometryRegistry);
-        const atlasRegistry = this.resourcePack.get(AtlasRegistry);
+    public syncFromRegistries(pack: ResourcePack = this.resourcePack!): void {
+        this.resourcePack = pack;
+        const blockTextureRegistry = pack.get(BlockTextureRegistry);
+        const cubeGeometryRegistry = pack.get(CubeGeometryRegistry);
+        const atlasRegistry = pack.get(AtlasRegistry);
 
-        // 1. Direct zero-copy wrap of cube geometries
+        // 1. Direct wrap of cube geometries
         const cubeBuf = cubeGeometryRegistry.storage.buffer;
-        if (cubeBuf.byteLength > 0) {
-            this.cubeBuffer = new Three.StorageBufferAttribute(
-                new Uint32Array(cubeBuf),
-                CubeStruct.bucketStride
-            );
+        const cubeArray = cubeBuf.byteLength > 0
+            ? new Uint32Array(cubeBuf)
+            : new Uint32Array(CubeStruct.bucketStride);
+        const cubeCount = Math.max(1, Math.floor(cubeArray.byteLength / (CubeStruct.bucketStride * 4)));
+
+        this.cubeBuffer = new Three.StorageBufferAttribute(cubeArray, CubeStruct.bucketStride);
+        if (this.cubesNode) {
             this.cubesNode.value = this.cubeBuffer;
+        } else {
+            this.cubesNode = storage(this.cubeBuffer, TslCubeType, cubeCount);
         }
 
-        // 2. Direct zero-copy wrap of texture descriptors
+        // 2. Direct wrap of texture descriptors
         const textBuf = blockTextureRegistry.storage.buffer;
-        if (textBuf.byteLength > 0) {
-            this.textureDescriptorsBuffer = new Three.StorageBufferAttribute(
-                new Uint32Array(textBuf),
-                TextureStruct.bucketStride
-            );
+        const textArray = textBuf.byteLength > 0
+            ? new Uint32Array(textBuf)
+            : new Uint32Array(TextureStruct.bucketStride);
+        const textCount = Math.max(1, Math.floor(textArray.byteLength / (TextureStruct.bucketStride * 4)));
+
+        this.textureDescriptorsBuffer = new Three.StorageBufferAttribute(textArray, TextureStruct.bucketStride);
+        if (this.textureDescriptorsNode) {
             this.textureDescriptorsNode.value = this.textureDescriptorsBuffer;
+        } else {
+            this.textureDescriptorsNode = storage(this.textureDescriptorsBuffer, TslTextureType, textCount);
         }
 
-        // 3. Direct wrap of 3D atlas texture
+        // 3. Direct wrap of 2D texture array (DataArrayTexture)
         const [atlasWidth, atlasHeight] = Constants.ATLAS_DIMENSIONS;
         const layerSize = atlasWidth * atlasHeight * 4;
-        const layers = Math.max(1, Math.floor(atlasRegistry.atlasBuffer.byteLength / layerSize));
-        const colorData = new Uint8Array(atlasRegistry.atlasBuffer, 0, Math.min(atlasRegistry.atlasBuffer.byteLength, layerSize * layers));
+        const rawLayers = Math.floor(atlasRegistry.atlasBuffer.byteLength / layerSize);
+        const layers = Math.max(1, rawLayers);
+        const colorData = atlasRegistry.atlasBuffer.byteLength >= layerSize
+            ? new Uint8Array(atlasRegistry.atlasBuffer, 0, layerSize * layers)
+            : new Uint8Array(atlasWidth * atlasHeight * 1 * 4);
 
-        if (this.terrainTexture.image.width !== atlasWidth ||
-            this.terrainTexture.image.height !== atlasHeight ||
-            this.terrainTexture.image.depth !== layers) {
-            this.terrainTexture.dispose();
+        if (!this.terrainTexture) {
+            this.terrainTexture = new Three.DataArrayTexture(
+                colorData,
+                atlasWidth,
+                atlasHeight,
+                layers
+            );
+        } else {
+            this.terrainTexture.image = {
+                data: colorData,
+                width: atlasWidth,
+                height: atlasHeight,
+                depth: layers
+            };
         }
-
-        this.terrainTexture.image = { data: colorData, width: atlasWidth, height: atlasHeight, depth: layers };
         this.terrainTexture.minFilter = Three.NearestMipmapLinearFilter;
         this.terrainTexture.magFilter = Three.NearestFilter;
         this.terrainTexture.generateMipmaps = true;
         this.terrainTexture.needsUpdate = true;
     }
 
-    createIndexBuffer(quadCount: number) {
+    createIndexBuffer(quadCount: number): Three.BufferAttribute {
         const buffer = new Uint32Array(quadCount * 6);
         for (let i = 0; i < quadCount; i++) {
             const baseIndex = i * 6;
@@ -167,12 +195,12 @@ export class RenderPipeline {
             const builder = new Three.WGSLNodeBuilder(dummyMesh, renderer) as any;
             builder.camera = dummyCamera;
             builder.build();
-            console.groupCollapsed("[RenderPipeline] Generated Terrain WGSL Shaders");
+            console.groupCollapsed("[GPUResourceManager] Generated Terrain WGSL Shaders");
             console.log("=== VERTEX SHADER ===\n" + builder.vertexShader);
             console.log("=== FRAGMENT SHADER ===\n" + builder.fragmentShader);
             console.groupEnd();
         } catch (e) {
-            console.warn("[RenderPipeline] Could not generate preview WGSL:", e);
+            console.warn("[GPUResourceManager] Could not generate preview WGSL:", e);
         }
 
         if (scene) {
@@ -182,17 +210,20 @@ export class RenderPipeline {
         } else {
             await renderer.compileAsync(dummyMesh, dummyCamera);
         }
-        console.log("[RenderPipeline] WebGPU render pipeline pre-compiled in background.");
+        console.log("[GPUResourceManager] WebGPU terrain pipeline pre-compiled successfully.");
     }
 
     /**
-     * Creates a material that displays a specific layer of the bound terrain 3D atlas texture.
+     * Creates a material that displays a specific layer of the bound terrain DataArrayTexture.
+     * Uses TSL texture().depth(layer) for correct 2D texture array sampling in WebGPU WGSL.
      * @param layer Layer index (0 for Color atlas, 1 for MERS atlas)
      */
     public createAtlasPlaneMaterial(layer: number = 0): Three.MeshBasicNodeMaterial {
-        const material = new Three.MeshBasicNodeMaterial();
-        const layerCoord = layer === 0 ? 0.0 : 1.0;
-        material.colorNode = texture3D(this.terrainTexture, vec3(uv().x, uv().y.oneMinus(), layerCoord));
+        const material = new Three.MeshBasicNodeMaterial({ side: Three.DoubleSide });
+        material.colorNode = texture(
+            this.terrainTexture,
+            vec2(uv().x, uv().y.oneMinus())
+        ).depth(int(layer));
         return material;
     }
 }

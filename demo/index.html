@@ -9,18 +9,18 @@
 	<link rel="preload" href="/src/assets/addon.zip" as="fetch" crossorigin="anonymous" />
 	<link rel="stylesheet" href="/demo/style.css" />
 
-	<script type="module" src="/src/engine/resource_manager/defaultPackLoader.ts"></script>
 	<script type="module" src="/demo/main.ts"></script>
 </head>
 
 <body>
-	<webcraft-world world-id="demo-world" show-stats show-grid show-axis>
-		<webcraft-player player-id="steve">
-			<!-- Pixel-perfect CSS crosshair cross -->
-			<div slot="crosshair" class="crosshair-cross"></div>
-		</webcraft-player>
-	</webcraft-world>
-
+	<webcraft-pack packs="/src/assets/addon.zip">
+		<webcraft-world world-id="demo-world" show-stats show-grid show-axis>
+			<webcraft-player player-id="steve">
+				<!-- Pixel-perfect CSS crosshair cross -->
+				<div slot="crosshair" class="crosshair-cross"></div>
+			</webcraft-player>
+		</webcraft-world>
+	</webcraft-pack>
 </body>
 
 </html>

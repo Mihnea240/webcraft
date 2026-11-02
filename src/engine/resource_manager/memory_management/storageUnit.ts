@@ -26,18 +26,5 @@ export interface StorageUnit<ElementType, MetaType> {
 
     // Simple callback invoked when backing buffer is reallocated
     onResize?: (newBuffer: ArrayBuffer) => void;
-
-    // Exports the internal metadata table (excluding raw binary buffers)
-    exportMetadata(): {
-        metadata: MetaType[];
-        length: number;
-        arrayData?: ElementType[]; // Used only for non-binary JS arrays (ArrayStorageUnit)
-    };
-    
-    // Imports/merges metadata and array data
-    importMetadata(state: {
-        metadata: MetaType[];
-        length: number;
-        arrayData?: ElementType[];
-    }): void;
 }
+

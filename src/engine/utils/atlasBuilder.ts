@@ -166,4 +166,19 @@ export class AtlasBuilder {
 
         return position;
     }
+
+    public getOccupancy(): Uint8Array {
+        return this.occupancy.data;
+    }
+
+    public setOccupancy(data: Uint8Array, pointer?: { x: number, y: number }) {
+        this.occupancy.data.set(data);
+        if (pointer) {
+            this.pointer = { ...pointer };
+        }
+    }
+
+    public getPointer(): { x: number, y: number } {
+        return { ...this.pointer };
+    }
 }

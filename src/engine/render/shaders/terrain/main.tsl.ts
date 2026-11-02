@@ -1,8 +1,9 @@
 import {
     Fn,
     If,
+    int,
     sRGBTransferEOTF,
-    texture3D,
+    texture,
     uint,
     uniform,
     varying,
@@ -19,7 +20,7 @@ import {
     TslChunkDataStruct,
     TslQuadType,
     TslTextureType
-} from '../../pipeline';
+} from '../../gpuResourceManager';
 
 import { CUBE_VERTICES_ARRAY, NORMALS_ARRAY, QUAD_UVS_ARRAY } from './constants.tsl';
 
@@ -56,7 +57,8 @@ export function createTerrainMaterial(nodes: TerrainShaderNodes): Three.MeshBasi
     
 
     // Varyings passed from Vertex to Fragment stage
-    const vUv3D = varying(vec3(0.0), "vUv3D");
+    const vUv = varying(vec2(0.0), "vUv");
+    const vLayer = varying(int(0), "vLayer");
     const vNormal = varying(vec3(0.0), "vNormal");
     // const vLighting = varying(float(1.0), "vLighting"); 
 
@@ -115,7 +117,8 @@ export function createTerrainMaterial(nodes: TerrainShaderNodes): Three.MeshBasi
             1.0 / Constants.ATLAS_DIMENSIONS[1]
         )).toConst("finalUv");
         
-        vUv3D.assign(vec3(uv, textureView.atlas_w.toFloat()));
+        vUv.assign(uv);
+        vLayer.assign(int(textureView.atlas_w));
         vNormal.assign(transformedNormal);
  
         return finalVertex;
@@ -126,13 +129,12 @@ export function createTerrainMaterial(nodes: TerrainShaderNodes): Three.MeshBasi
     // 2. FRAGMENT STAGE
     // =========================================================================
     const fragmentNode = Fn(() => {
-        // Sample from 3D texture atlas
-        const texColor = texture3D(nodes.terrainTexture, vUv3D).toConst();
+        // Sample from 2D texture array (DataArrayTexture) using .depth(vLayer)
+        const texColor = texture(nodes.terrainTexture, vUv).depth(vLayer).toConst();
 
         // Apply interpolated vertex lighting & shadows
         // const finalRgb = texColor.rgb.mul(vLighting);
         const linearRgb = sRGBTransferEOTF(texColor.rgb) as Three.Node<"vec3">;
-
 
         return linearRgb; // Visible white color for test
     });

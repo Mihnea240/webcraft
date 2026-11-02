@@ -13,6 +13,8 @@ export class BlockAllocator {
     }
 
     allocate(size: number): number {
+        if (size <= 0) return 0;
+
         let startIndex = -1;
         let count = 0;
 
@@ -38,6 +40,7 @@ export class BlockAllocator {
     }
 
     free(startIndex: number, size: number): void {
+        if (size <= 0) return;
         for (let i = startIndex; i < startIndex + size; i++) {
             if (i >= this.maxChunks) {
                 throw new Error("Slab allocator free out of bounds");

@@ -1,3 +1,4 @@
+import { GPUResourceManager } from "@engine/render/gpuResourceManager";
 import { PlayerRegistry } from "src/engine/player/playerRegistry";
 import Stats from "three/addons/libs/stats.module.js";
 import * as THREE from "three/webgpu";
@@ -39,7 +40,7 @@ export class SceneManager {
         this.renderer.setSize(width, height);
     }
 
-    setOptions(options: Partial<SceneOptions>, pipeline?: any) {
+    setOptions(options: Partial<SceneOptions>, gpuResources?: GPUResourceManager) {
         Object.assign(this.options, options);
 
         this.axisHelper.visible = !!this.options.showAxis;
@@ -62,32 +63,32 @@ export class SceneManager {
             this.stats.dom.style.display = "none";
         }
 
-        if (this.options.showAtlasSlices && pipeline) {
-            // this.showAtlasSlice(pipeline, 0);
+        if (this.options.showAtlasSlices && gpuResources) {
+            // this.showAtlasSlice(gpuResources, 0);
         } else if (this.atlasPlaneMesh) {
             // this.atlasPlaneMesh.visible = false;
         }
     }
 
-    debugVisuals(options?: Partial<SceneOptions>, pipeline?: any) {
+    debugVisuals(options?: Partial<SceneOptions>, gpuResources?: GPUResourceManager) {
         if (options) {
-            this.setOptions(options, pipeline);
+            this.setOptions(options, gpuResources);
         }
     }
 
-    showAtlasSlice(pipeline: any, layer: number = 0) {
-        if (!pipeline) return;
+    showAtlasSlice(gpuResources?: GPUResourceManager, layer: number = 0) {
+        if (!gpuResources) return;
 
         if (!this.atlasPlaneMesh) {
             const planeGeometry = new THREE.PlaneGeometry(10, 10);
             this.atlasPlaneMesh = new THREE.Mesh(
                 planeGeometry,
-                pipeline.createAtlasPlaneMaterial(layer)
+                gpuResources.createAtlasPlaneMaterial(layer)
             );
             this.atlasPlaneMesh.position.set(0, 5, -15);
             this.scene.add(this.atlasPlaneMesh);
         } else {
-            this.atlasPlaneMesh.material = pipeline.createAtlasPlaneMaterial(layer);
+            this.atlasPlaneMesh.material = gpuResources.createAtlasPlaneMaterial(layer);
         }
 
         this.atlasPlaneMesh.visible = true;

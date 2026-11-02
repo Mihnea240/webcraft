@@ -58,7 +58,7 @@ export class ChunkRenderRegistry extends ResourceRegistry<ChunkDescriptor, Chunk
 
         if (chunkId === undefined) {
             const size = Math.ceil(quadCount / Constants.QUAD_BUFFER_BLOCK_SIZE);
-            const blockStart = this.blockAllocator.allocate(size);
+            const blockStart = size > 0 ? this.blockAllocator.allocate(size) : 0;
 
             chunkId = this.push(spatialKey, chunkData, {
                 quadOffset: blockStart * Constants.QUAD_BUFFER_BLOCK_SIZE,
@@ -71,8 +71,10 @@ export class ChunkRenderRegistry extends ResourceRegistry<ChunkDescriptor, Chunk
             const oldSize = Math.ceil(meta.quadCount / Constants.QUAD_BUFFER_BLOCK_SIZE);
 
             if (newSize > oldSize) {
-                this.blockAllocator.free(meta.quadOffset / Constants.QUAD_BUFFER_BLOCK_SIZE, oldSize);
-                const blockStart = this.blockAllocator.allocate(newSize);
+                if (oldSize > 0) {
+                    this.blockAllocator.free(meta.quadOffset / Constants.QUAD_BUFFER_BLOCK_SIZE, oldSize);
+                }
+                const blockStart = newSize > 0 ? this.blockAllocator.allocate(newSize) : 0;
 
                 meta.quadOffset = blockStart * Constants.QUAD_BUFFER_BLOCK_SIZE;
             }

@@ -10,7 +10,7 @@ import { ChunkMesher } from "./mesher";
 
 import * as Three from 'three/webgpu';
 
-import { TslChunkDataStruct, TslQuadType } from "../render/pipeline";
+import { TslChunkDataStruct, TslQuadType } from "../render/gpuResourceManager";
 import Faces from "../utils/faces";
 
 const ChunkBoundingBox = new Three.Box3(
@@ -62,15 +62,15 @@ export class ChunkManager {
     }
 
     initMaterial() {
-        const pipeline = this.world.resourcePack?.pipeline;
-        if (!pipeline) return;
+        const gpuResources = this.world.resourcePack?.gpuResources;
+        if (!gpuResources) return;
 
         this.chunkMaterial = createTerrainMaterial({
             quadsStorageNode: this.quadNode,
             chunksStorageNode: this.chunkNode,
-            cubesStorageNode: pipeline.cubesNode,
-            texturesStorageNode: pipeline.textureDescriptorsNode,
-            terrainTexture: pipeline.terrainTexture,
+            cubesStorageNode: gpuResources.cubesNode,
+            texturesStorageNode: gpuResources.textureDescriptorsNode,
+            terrainTexture: gpuResources.terrainTexture,
         });
 
         // Update existing chunk meshes if material was initialized after chunk registration
@@ -80,7 +80,7 @@ export class ChunkManager {
                 const meta = this.chunkRegistry.getMeta(chunkId);
                 if (meta?.mesh) {
                     meta.mesh.material = this.chunkMaterial;
-                    meta.mesh.geometry.setIndex(pipeline.indexBuffer);
+                    meta.mesh.geometry.setIndex(gpuResources.indexBuffer);
                 }
             }
         }
@@ -140,11 +140,18 @@ export class ChunkManager {
         }
     }
 
+    remeshAllChunks() {
+        for (const chunk of this.loadedChunks.values()) {
+            chunk.status = ChunkState.Dirty;
+            this.dirtyChunks.add(chunk);
+        }
+    }
 
     meshChunks(budget?: number) {
         if (this.dirtyChunks.size === 0) return;
 
-        const pipeline = this.world.resourcePack?.pipeline;
+        const gpuResources = this.world.resourcePack?.gpuResources;
+        if (!gpuResources) return;
         const scene = this.world.sceneManager.scene;
         let meshedCount = 0;
 
@@ -174,7 +181,7 @@ export class ChunkManager {
             // Manage Three.Mesh and BufferGeometry via ChunkMeshMetadata
             if (!meta.mesh) {
                 const geometry = new Three.BufferGeometry();
-                geometry.setIndex(pipeline.indexBuffer);
+                geometry.setIndex(gpuResources.indexBuffer);
                 geometry.boundingBox = ChunkBoundingBox;
 
                 const mesh = new Three.Mesh(geometry, this.chunkMaterial);
@@ -185,7 +192,7 @@ export class ChunkManager {
                 meta.mesh = mesh;
                 scene.add(mesh);
             } else {
-                meta.mesh.geometry.setIndex(pipeline.indexBuffer);
+                meta.mesh.geometry.setIndex(gpuResources.indexBuffer);
             }
 
             meta.mesh.userData.quadOffset = meta.quadOffset;

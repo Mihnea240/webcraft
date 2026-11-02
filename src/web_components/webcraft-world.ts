@@ -1,6 +1,6 @@
 import { World } from "@engine/world";
 import { WorldMetadata } from "@engine/world/worldMetadata";
-import { ResourcePack } from "src/engine/resource_manager/RP";
+import { ResourcePack } from "@engine/resource_manager/RP";
 import { compose, event, reflect, shadowRoot, shadowStyle, watcher } from 'web-components';
 
 declare global {
@@ -81,7 +81,7 @@ export class WebcraftWorld extends HTMLElement {
 				showGrid: Boolean(this.showGrid),
 				showAxis: Boolean(this.showAxis),
 				showAtlasSlices: Boolean(this.showAtlas),
-			}, this.world.resourcePack?.pipeline);
+			}, this.world.resourcePack?.gpuResources);
 		}
 	}
 
@@ -108,7 +108,12 @@ export class WebcraftWorld extends HTMLElement {
 			}
 		});
 
-		const event = new CustomEvent("request-resource-pack", { detail: this.world });
+		const event = new CustomEvent("request-resource-pack", {
+			detail: this.world,
+			bubbles: true,
+			composed: true
+		});
+		this.dispatchEvent(event);
 		document.dispatchEvent(event);
 	}
 

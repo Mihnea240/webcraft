@@ -6,7 +6,6 @@ export class BufferStorageUnit<TSchema extends Struct<any>, MetaType> implements
     private packer: DataViewPacker<TSchema>;
     private readonly metadataTable: MetaType[] = [];
     
-    private isCheckedOut = false;
     private allocatedLength = 0;
     private elementStride: number;
 
@@ -33,15 +32,13 @@ export class BufferStorageUnit<TSchema extends Struct<any>, MetaType> implements
     public get capacity(): number {
         return Math.floor(this._buffer.byteLength / this.elementStride);
     }
-
+ 
     public get(id: number) {
-        if (this.isCheckedOut) return undefined;
         this.packer.byteOffset = id * this.elementStride;
         return this.packer.view;
     }
 
     public set(id: number, value: Partial<any>) {
-        if (this.isCheckedOut) return;
         const view = this.get(id);
         if (view) {
             Object.assign(view, value);
@@ -126,39 +123,11 @@ export class BufferStorageUnit<TSchema extends Struct<any>, MetaType> implements
         this.popSlot();
     }
 
-    public checkoutBuffer(): ArrayBuffer {
-        this.isCheckedOut = true;
-        return this._buffer;
+    public get stride(): number {
+        return this.elementStride;
     }
 
-    public importBuffer(returnedBuffer: ArrayBuffer, newLength: number) {
-        this._buffer = returnedBuffer;
-        this.packer.setBuffer(returnedBuffer);
-        this.allocatedLength = newLength;
-        this.isCheckedOut = false;
-    }
-
-    // --- Export / Import Protocol for Registry Serialization ---
-
-    public exportMetadata() {
-        return {
-            metadata: this.useMetadata ? [...this.metadataTable] : [],
-            length: this.allocatedLength
-        };
-    }
-
-    public importMetadata(state: {
-        metadata: MetaType[];
-        length: number;
-    }): void {
-        this.allocatedLength = state.length;
-        this.metadataTable.length = 0;
-        if (this.useMetadata && state.metadata) {
-            this.metadataTable.push(...state.metadata);
-        }
-    }
-
-    private resizeBuffer(newSize: number) {
+    public resizeBuffer(newSize: number) {
         const newBuffer = new ArrayBuffer(newSize);
         new Uint8Array(newBuffer).set(new Uint8Array(this._buffer));
         this._buffer = newBuffer;

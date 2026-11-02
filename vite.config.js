@@ -21,11 +21,23 @@ export default defineConfig({
 	resolve: {
 		dedupe: ['three'] // Force a single instance of Three.js
 	},
+	worker: {
+		plugins: () => [tsconfigPaths()]
+	},
 	optimizeDeps: {
 		entries: [
 			'demo/index.html',
 			'tests/index.html'
 		]
+	},
+	build: {
+		target: 'esnext',
+		rollupOptions: {
+			input: {
+				demo: 'demo/index.html',
+				tests: 'tests/index.html'
+			}
+		}
 	},
 	esbuild: {
 		target: 'esnext',

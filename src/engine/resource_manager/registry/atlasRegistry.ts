@@ -7,6 +7,8 @@ export type AtlasLayer = {
     mers: boolean;
     offset: number;
     padding: number;
+    occupancy?: Uint8Array;
+    pointer?: { x: number; y: number };
 }
 
 export class AtlasRegistry extends ResourceRegistry<AtlasLayer, any> { 
@@ -23,13 +25,5 @@ export class AtlasRegistry extends ResourceRegistry<AtlasLayer, any> {
     
     createStorageUnit() {
         return new ArrayStorageUnit<AtlasLayer, any>(0, true);
-    }
-
-    public override checkoutBuffers(): ArrayBuffer[] {
-        return [this.atlasBuffer];
-    }
-
-    public override importBuffers(buffers: ArrayBuffer[]): void {
-        this.atlasBuffer = buffers[0];
     }
 }

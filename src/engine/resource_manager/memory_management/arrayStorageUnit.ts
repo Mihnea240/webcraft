@@ -74,27 +74,4 @@ export class ArrayStorageUnit<ElementType, MetaType> implements StorageUnit<Elem
             this.metadata.pop();
         }
     }
-
-    public exportMetadata() {
-        return {
-            metadata: this.useMetadata ? [...this.metadata] : [],
-            length: this.data.length,
-            arrayData: [...this.data]
-        };
-    }
-
-    public importMetadata(state: {
-        metadata: MetaType[];
-        length: number;
-        arrayData?: ElementType[];
-    }): void {
-        if (state.arrayData) {
-            this.data = [...state.arrayData];
-        }
-        if (this.useMetadata && state.metadata) {
-            this.metadata = [...state.metadata];
-        } else {
-            this.metadata = [];
-        }
-    }
 }
