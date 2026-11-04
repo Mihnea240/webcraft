@@ -42,10 +42,10 @@ export class BlockMapper {
         const type = new BlockType();
         const defaultPermutation = type.fromJson(blockDef);
 
-        const typeId = this.blockTypeRegistry.push(type.description, type);
+        const typeId = this.blockTypeRegistry.register(type.description, type);
         // Default permutation: blockType ID with state 0
         const defaultDescriptor: BlockDescriptor = (0 << 16) | (typeId & 0xFFFF);
-        this.blockPermutationRegistry.push(defaultDescriptor, defaultPermutation);
+        this.blockPermutationRegistry.register(defaultDescriptor, defaultPermutation);
     }
 
 

@@ -1,89 +1,51 @@
-import { StorageUnit } from "../memory_management/storageUnit";
+import { StorageUnit } from "../../registry/storageUnit";
+import type { ResourcePack } from "../RP";
 
-export abstract class ResourceRegistry<ElementType, MetaType = void, KeyType = string> {
+export abstract class ResourceRegistry<
+    ElementType,
+    MetaType = void,
+    KeyType = string,
+    VolatileType = never
+> {
+    public static readonly registryName: string;
+
+    public readonly storage: StorageUnit<ElementType, MetaType>;
+
+    /** Start index and length of this pack node's slice inside `this.storage`. */
+    public sliceStart: number = 0;
+    public sliceCount: number = 0;
+
+    /** Static symbol -> physical ID map for entries defined in this pack. */
     public readonly keyToIdMap = new Map<KeyType, number>();
 
-    public storage: StorageUnit<ElementType, MetaType>;
+    /**
+     * Registry-specific volatile foreign-key descriptors collected during worker parsing.
+     * Persisted as an opaque array to IndexedDB by `PackStorageIO` and cleared from RAM after binding.
+     */
+    public volatileEntries: VolatileType[] = [];
 
-    constructor(public parent?: ResourceRegistry<ElementType, MetaType, KeyType>) {
-        if (parent) {
-            this.storage = parent.storage;
-        } else { 
-            this.storage = this.createStorageUnit();
-        }
+    constructor(
+        public parent?: ResourceRegistry<ElementType, MetaType, KeyType, VolatileType>
+    ) {
+        this.storage = parent ? parent.storage : this.createStorageUnit();
+        this.sliceStart = this.storage.writePointer();
     }
 
-    // --- Direct Forwarding of StorageUnit Methods ---
-
-    /** Returns the element at the given ID, expected to be a valid ID, as such the return type cant be undefined. */
-    public get(id: number): ElementType {
-        return this.storage.get(id) as ElementType;
+    public get registryName(): string {
+        return (this.constructor as typeof ResourceRegistry).registryName || this.constructor.name;
     }
 
-    /** Sets the main resource value at the given ID, */
-    public set(id: number, value: Partial<ElementType>) {
-        this.storage.set(id, value);
-    }
-    /** Returns the metadata associated with the given ID, expected to be a valid ID, as such the return type cant be undefined. */
-    public getMeta(id: number) {
-        return this.storage.getMeta(id) as MetaType;
-    }
+    abstract createStorageUnit(): StorageUnit<ElementType, MetaType>;
 
-    /** Sets the metadata associated with the given ID, */
-    public setMeta(id: number, value: MetaType) {
-        this.storage.setMeta(id, value);
-    }
+    // --- Registration (Bridges Symbol Map -> StorageUnit) ---
 
-    /** Returns the current write pointer of the underlying storage unit. */
-    public writePointer(): number {
-        return this.storage.writePointer();
-    }
-
-    /** Creates a new element in the storage unit, registers the key-to-id mapping, and returns the newly allocated ID. */
-    public push(key: KeyType, value?: Partial<ElementType>, meta?: MetaType): number {
+    public register(key: KeyType, value?: any, meta?: MetaType): number {
         const id = this.storage.add(value, meta);
         this.keyToIdMap.set(key, id);
+        this.sliceCount = this.storage.writePointer() - this.sliceStart;
         return id;
     }
 
-    /** Creates a new element in the storage unit whithout registering a key, and returns the newly allocated ID. */
-    public add(value?: Partial<ElementType>, meta?: MetaType): number {
-        return this.storage.add(value, meta);
-    }
-
-    /** Clones an existing element+metadata pair into a new slot and returns its new ID. */
-    public addClone(id: number): number {
-        const value = this.storage.get(id);
-        const meta = this.storage.getMeta(id);
-        return this.add(value as Partial<ElementType> | undefined, meta);
-    }
-
-    /** Clones an existing element, registers it under a new key, and returns the new ID. */
-    public clone(newKey: KeyType, id: number): number {
-        const newId = this.addClone(id);
-        this.keyToIdMap.set(newKey, newId);
-        return newId;
-    }
-
-    /** Clones an existing element, registers it under a new key, and returns the new ID. */
-    public pushClone(key: KeyType, id: number): number {
-        return this.clone(key, id);
-    }
-
-    /**
-     * Allocates a slot in the storage unit (without specifying an element value),
-     * registers the key-to-id mapping, and returns the newly allocated ID.
-     * This avoids creating a value object when writing directly to buffer views.
-     */
-    public register(key: KeyType, meta?: MetaType): number {
-        const id = this.storage.add(undefined, meta);
-        this.keyToIdMap.set(key, id);
-        return id;
-    }
-
-    /**
-     * Registers an alias key pointing to an existing resource ID or key.
-     */
     public alias(aliasKey: KeyType, target: number | KeyType): boolean {
         const id = typeof target === "number" ? target : this.keyToId(target);
         if (id === undefined) return false;
@@ -91,11 +53,20 @@ export abstract class ResourceRegistry<ElementType, MetaType = void, KeyType = s
         return true;
     }
 
-    // --- Local & Cascading Key-ID Mappings ---
+    public addVolatile(entry: VolatileType): void {
+        this.volatileEntries.push(entry);
+    }
+
+    /**
+     * Implemented by volatile registry subclasses to resolve their personalized `VolatileType`
+     * entries against `activeHead` and mutate `this.storage` in-place.
+     */
+    public bindVolatile(_entries: VolatileType[], _activeHead: ResourcePack): void {}
+
+    // --- Linked-List Contract ---
 
     public keyToId(key: KeyType): number | undefined {
-        const localId = this.keyToIdMap.get(key);
-        return localId !== undefined ? localId : this.parent?.keyToId(key);
+        return this.keyToIdMap.get(key) ?? this.parent?.keyToId(key);
     }
 
     public idToKey(id: number): KeyType | undefined {
@@ -105,26 +76,15 @@ export abstract class ResourceRegistry<ElementType, MetaType = void, KeyType = s
         return this.parent?.idToKey(id);
     }
 
-    // --- Linked List Node Operations ---
-
-    /**
-     * Removes/bypasses a specific registry node from the parent lookup chain.
-     */
-    public removeNode(node: ResourceRegistry<ElementType, MetaType, KeyType>): void {
-        if (this === node) {
-            // Cannot remove ourselves directly from within ourselves
-            return;
-        }
-
-        let current: ResourceRegistry<ElementType, MetaType, KeyType> | undefined = this;
-        while (current) {
-            if (current.parent === node) {
-                current.parent = node.parent; // Bypass the deleted node
+    public removeNode(node: ResourceRegistry<ElementType, MetaType, KeyType, VolatileType>): void {
+        if (this === node) return;
+        let curr: ResourceRegistry<ElementType, MetaType, KeyType, VolatileType> | undefined = this;
+        while (curr) {
+            if (curr.parent === node) {
+                curr.parent = node.parent;
                 return;
             }
-            current = current.parent;
+            curr = curr.parent;
         }
     }
-
-    abstract createStorageUnit(): StorageUnit<ElementType, MetaType>;
 }

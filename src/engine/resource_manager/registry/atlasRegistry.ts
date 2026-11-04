@@ -1,6 +1,6 @@
-import { ArrayStorageUnit } from "../memory_management/arrayStorageUnit";
-import { ResourceRegistry } from "./resourceRegistry";
+import { ArrayStorageUnit } from "../../registry/arrayStorageUnit";
 import * as Constants from "../constants";
+import { ResourceRegistry } from "./resourceRegistry";
 
 export type AtlasLayer = {
     filledSpots: number;
@@ -9,9 +9,11 @@ export type AtlasLayer = {
     padding: number;
     occupancy?: Uint8Array;
     pointer?: { x: number; y: number };
-}
+};
 
-export class AtlasRegistry extends ResourceRegistry<AtlasLayer, any> { 
+export class AtlasRegistry extends ResourceRegistry<AtlasLayer, any> {
+    public static override readonly registryName = "atlasLayers";
+    declare public readonly storage: ArrayStorageUnit<AtlasLayer, any>;
     atlasBuffer!: ArrayBuffer;
 
     constructor(parent?: AtlasRegistry) {
@@ -22,7 +24,7 @@ export class AtlasRegistry extends ResourceRegistry<AtlasLayer, any> {
             this.atlasBuffer = new ArrayBuffer(Constants.INITIAL_ATLAS_SIZE);
         }
     }
-    
+
     createStorageUnit() {
         return new ArrayStorageUnit<AtlasLayer, any>(0, true);
     }

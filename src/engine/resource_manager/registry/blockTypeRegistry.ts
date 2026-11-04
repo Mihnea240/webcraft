@@ -4,7 +4,7 @@ import { BlockComponent } from "@engine/block/components/base";
 import { BlockGeometry } from "@engine/block/components/geometry";
 import { BlockMaterialInstances } from "@engine/block/components/materialInstances";
 import { BlockType } from "@engine/block/type";
-import { ArrayStorageUnit } from "../memory_management";
+import { ArrayStorageUnit } from "../../registry";
 import { ResourcePack } from "../RP";
 import { BlockModelRegistry } from "./blockModelRegistry";
 import { CubeGeometryRegistry } from "./cubeGeometryRegistry";
@@ -19,10 +19,9 @@ export type BlockDescriptor = number;
 export class BlockPermutation {
     constructor(
         public components: (BlockComponent | null)[]
-    ) {
-    }
+    ) {}
 
-    get bakedGeometry(): BakedGeometry{
+    get bakedGeometry(): BakedGeometry {
         return (this.components[0] as unknown as BakedGeometry);
     }
 
@@ -39,10 +38,13 @@ export class BlockPermutation {
 }
 
 export class BlockTypeRegistry extends ResourceRegistry<BlockType, void, string> {
+    public static override readonly registryName = "blockTypes";
+    declare public readonly storage: ArrayStorageUnit<BlockType, void>;
+
     constructor(parent?: BlockTypeRegistry) {
         super(parent);
         if (!parent) {
-            this.push("air", new BlockType());
+            this.register("air", new BlockType());
         }
     }
 
@@ -51,13 +53,13 @@ export class BlockTypeRegistry extends ResourceRegistry<BlockType, void, string>
     }
 
     getByDescriptor(descriptor: BlockDescriptor): BlockType | null {
-        return this.get(descriptor & 0xFFFF);
+        return this.storage.get(descriptor & 0xFFFF);
     }
 
     bindToRp(rp: ResourcePack) {
-        const count = this.writePointer();
+        const count = this.storage.writePointer();
         for (let id = 0; id < count; id++) {
-            const blockType = this.get(id);
+            const blockType = this.storage.get(id);
             if (!blockType) continue;
 
             blockType.bindToRp(rp);
@@ -82,10 +84,10 @@ export class BlockTypeRegistry extends ResourceRegistry<BlockType, void, string>
 
         const modelRegistry = rp.get(BlockModelRegistry);
         const cubeRegistry = rp.get(CubeGeometryRegistry);
-        let model = modelRegistry.get(geometry.modelId);
+        let model = modelRegistry.storage.get(geometry.modelId);
 
         if (!model) {
-            model = modelRegistry.get(0);
+            model = modelRegistry.storage.get(0);
             if (!model) {
                 throw new Error(`Failed to bake permutation for ${blockType.description}: model not found for ${geometry.identifier} (modelId ${geometry.modelId})`);
             }
@@ -100,7 +102,7 @@ export class BlockTypeRegistry extends ResourceRegistry<BlockType, void, string>
             const bone = model.boneData[boneIdx];
             for (let i = 0; i < bone.cubeCount; i++) {
                 const cubeId = bone.cubeStartId + i;
-                const faceMatNames = cubeRegistry.getMeta(cubeId) || ["*", "*", "*", "*", "*", "*"];
+                const faceMatNames = cubeRegistry.storage.getMeta(cubeId) || ["*", "*", "*", "*", "*", "*"];
                 const faceTileIds: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
 
                 for (let f = 0; f < 6; f++) {
@@ -127,19 +129,16 @@ export class BlockTypeRegistry extends ResourceRegistry<BlockType, void, string>
 
 /** Registry for runtime BlockPermutations (descriptor -> permutationId) */
 export class BlockPermutationRegistry extends ResourceRegistry<BlockPermutation, void, BlockDescriptor> {
+    public static override readonly registryName = "blockPermutations";
+    declare public readonly storage: ArrayStorageUnit<BlockPermutation, void>;
+
     createStorageUnit() {
         return new ArrayStorageUnit<BlockPermutation, void>(4096, true);
     }
 
-    public override get(descriptorOrId: BlockDescriptor): BlockPermutation {
-        const mappedId = this.keyToId(descriptorOrId);
-        const id = mappedId !== undefined ? mappedId : descriptorOrId;
-        return this.storage.get(id) as BlockPermutation;
-    }
-
     public getByDescriptor(descriptor: BlockDescriptor): BlockPermutation | undefined {
         const id = this.keyToId(descriptor);
-        return id !== undefined ? (this.storage.get(id) as BlockPermutation) : undefined;
+        return id !== undefined ? this.storage.get(id) : undefined;
     }
 
     public bindToRp(rp: ResourcePack) {

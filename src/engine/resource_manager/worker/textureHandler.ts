@@ -8,7 +8,6 @@ import {
     CubeGeometryRegistry,
     BlockModelRegistry
 } from "../registry";
-import { AtlasDelta, AtlasTileDelta, StandardRegistryDelta } from "../delta";
 import { packDeltas } from "./payloadPacker";
 import { WorkerEventType, WorkerRequest, WorkerResponse } from "./workerDataProtocol";
 
@@ -51,19 +50,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
             const duration = performance.now() - startTime;
             console.log(`[Worker] RP asset parsing took ${duration.toFixed(2)}ms`);
 
-            // 4. Construct dedicated delta proxies referencing the registries and builders
-            const deltas = {
-                blockTextures: new StandardRegistryDelta("blockTextures", registries.blockTextures),
-                atlasTiles: new AtlasTileDelta(registries.atlasTiles),
-                atlasLayers: new AtlasDelta(registries.atlasLayers, {
-                    color: textureMapper.colorAtlasBuilder,
-                    mers: textureMapper.mersAtlasBuilder
-                }),
-                cubeGeometries: new StandardRegistryDelta("cubeGeometries", registries.cubeGeometries),
-                blockModels: new StandardRegistryDelta("blockModels", registries.blockModels)
-            };
-
-            const { buffers } = packDeltas(deltas);
+            // 4. Extract plain RegistryDeltaRecords & transferable ArrayBuffers via PackStorageIO
+            const { deltas, buffers } = packDeltas(registries);
 
             const response: WorkerResponse = {
                 type: WorkerEventType.RESOURCE_PACK_PARSED,

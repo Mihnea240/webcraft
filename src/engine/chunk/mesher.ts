@@ -273,7 +273,7 @@ export class ChunkMesher {
         view.z = z;
         view.normal = face;
         view.geometry_id = cube.cubeId;
-        view.texture_id = this.tileRegistry.getTextureId(cube.faceTileIds[face], 0, worldX, worldY, worldZ);
+        view.texture_id = this.tileRegistry.getTextureId(cube.faceTileIds[face], worldX, worldY, worldZ);
 
         this.writePointer += stride;
         this.packer.byteOffset = this.writePointer;
@@ -294,7 +294,7 @@ export class ChunkMesher {
                 view.z = z;
                 view.normal = face;
                 view.geometry_id = cube.cubeId;
-                view.texture_id = this.tileRegistry.getTextureId(cube.faceTileIds[face], 0, worldX, worldY, worldZ);
+                view.texture_id = this.tileRegistry.getTextureId(cube.faceTileIds[face], worldX, worldY, worldZ);
 
                 this.writePointer += stride;
                 this.packer.byteOffset = this.writePointer;

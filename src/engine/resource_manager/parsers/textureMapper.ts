@@ -246,30 +246,55 @@ export class TextureMapper {
                 console.error("[Terrain]", error);
             }
         }
+
+        const baseOffset = this.atlasRegistry.storage.writePointer();
+        this.atlasRegistry.storage.add({
+            filledSpots: 0,
+            mers: false,
+            offset: baseOffset,
+            padding: this.colorAtlasBuilder.padding,
+            occupancy: this.colorAtlasBuilder.getOccupancy(),
+            pointer: this.colorAtlasBuilder.getPointer()
+        });
+        if (this.useMers && this.mersAtlasBuilder) {
+            this.atlasRegistry.storage.add({
+                filledSpots: 0,
+                mers: true,
+                offset: baseOffset + 1,
+                padding: this.mersAtlasBuilder.padding,
+                occupancy: this.mersAtlasBuilder.getOccupancy(),
+                pointer: this.mersAtlasBuilder.getPointer()
+            });
+        }
     }
 
 
     addTerrainEntry(name: string, entry: TextureData1) {
-        const tileData: (number | number[])[] = [];
+        const isMultiArray = Array.isArray(entry.textures) && entry.textures.length > 1;
+        let firstTileId: number | undefined;
         let i = 0;
 
         for (const texture of this.terrainParser.enties(entry)) {
             const config = texture as ImageConfig;
             const tainted = config.tint_color || config.overlay_color;
+            const rawPath = config.path || config.variations?.[0]?.path || "";
+            const baseName = rawPath.split("/").pop() || `${name}_${i}`;
+            const tileKey = isMultiArray ? baseName : name;
 
             if (config.variations) {
                 const variations = config.variations;
                 const variationData: number[] = [];
-                tileData.push(variationData);
 
-                for (let i = 0; i < config.variations.length; i++) {
-                    this.terrainParser.incorporateVariation(config, i);
+                for (let v = 0; v < variations.length; v++) {
+                    this.terrainParser.incorporateVariation(config, v);
 
                     const id = this.addTile(config);
-                    variationData.push(id);
-                    variationData.push(variations[i].weight!);
+                    variationData.push(id, variations[v].weight!);
                 }
 
+                const tileId = this.atlasTileRegistry.register(tileKey, variationData);
+                if (firstTileId === undefined) firstTileId = tileId;
+                i++;
                 continue;
             }
 
@@ -279,10 +304,15 @@ export class TextureMapper {
             }
 
             const id = this.addTile(config);
-            tileData.push(id);
+            const tileId = this.atlasTileRegistry.register(tileKey, [id]);
+            if (firstTileId === undefined) firstTileId = tileId;
         }
 
-        return this.atlasTileRegistry.pushWithVariation(name, tileData);
+        if (isMultiArray && firstTileId !== undefined && this.atlasTileRegistry.keyToId(name) === undefined) {
+            this.atlasTileRegistry.alias(name, firstTileId);
+        }
+
+        return firstTileId ?? 0;
     }
 
     addFlipbookEntry({
@@ -329,7 +359,7 @@ export class TextureMapper {
         }
 
         const id = this.blockTextureRegistry.register(config.textureRegistryName);
-        const view = this.blockTextureRegistry.get(id)!;
+        const view = this.blockTextureRegistry.storage.get(id)!;
 
         view.atlas_u = config.position.x;
         view.atlas_v = config.position.y;
@@ -361,7 +391,7 @@ export class TextureMapper {
         const height = config.frames ? colorTexture.width : colorTexture.height;
 
         const id = this.blockTextureRegistry.register(name);
-        const view = this.blockTextureRegistry.get(id)!;
+        const view = this.blockTextureRegistry.storage.get(id)!;
         view.atlas_u = pos.x;
         view.atlas_v = pos.y;
         view.texture_u_exponent = Math.log2(width);

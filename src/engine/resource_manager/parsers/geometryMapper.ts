@@ -71,7 +71,7 @@ export class GeometryMapper {
     parseBlockModel(model: Model) {
         const blockModel = new BlockModel();
         const name = model.description.identifier;
-        const id = this.blockModelRegistry.push(name, blockModel);
+        const id = this.blockModelRegistry.register(name, blockModel);
         if (!model.bones) return id;
 
         // Map bone names to their corresponding indices in the boneData array
@@ -154,8 +154,8 @@ export class GeometryMapper {
     }
 
     parseCubeGeometry(cube: Cube, transform: Matrix4) {
-        const id = this.cubeGeometryRegistry.add();
-        const view = this.cubeGeometryRegistry.get(id)!;
+        const id = this.cubeGeometryRegistry.storage.add();
+        const view = this.cubeGeometryRegistry.storage.get(id)!;
 
         const offset = this.offset;
         if (cube.origin) offset.fromArray(cube.origin); else offset.copy(defaultOffset);
@@ -198,7 +198,7 @@ export class GeometryMapper {
         view.inset = cube.inset ? Math.floor(cube.inset * 4) : 0;
 
         const materials = this.resolveUvs(view, cube.uv, scale);
-        this.cubeGeometryRegistry.setMeta(id, materials);
+        this.cubeGeometryRegistry.storage.setMeta(id, materials);
         return id;
     }
 

@@ -1,5 +1,5 @@
 import { InferCPUType } from "bitpacker";
-import { BufferStorageUnit } from "../memory_management/bufferStorageUnit";
+import { BufferStorageUnit } from "../../registry/bufferStorageUnit";
 import { ResourceRegistry } from "./resourceRegistry";
 
 import { Chunk } from "src/engine/chunk";
@@ -26,7 +26,8 @@ export interface ChunkMeshMetadata {
  * and managing quad buffer slab allocations.
  */
 export class ChunkRenderRegistry extends ResourceRegistry<ChunkDescriptor, ChunkMeshMetadata, number> {
-    declare public storage: BufferStorageUnit<typeof ChunkDataStruct, ChunkMeshMetadata>;
+    public static override readonly registryName = "chunkRender";
+    declare public readonly storage: BufferStorageUnit<typeof ChunkDataStruct, ChunkMeshMetadata>;
 
     public blockAllocator = new BlockAllocator(
         Constants.QUAD_BUFFER_BLOCK_SIZE,
@@ -49,24 +50,24 @@ export class ChunkRenderRegistry extends ResourceRegistry<ChunkDescriptor, Chunk
         const [cx, cy, cz] = chunk.worldPosition;
         let chunkId = this.keyToId(spatialKey);
 
-        //TODO: Add more complex data in the future
+        // TODO: Add more complex data in the future
         const chunkData = {
             x: cx,
             y: cy,
             z: cz,
-        }
+        };
 
         if (chunkId === undefined) {
             const size = Math.ceil(quadCount / Constants.QUAD_BUFFER_BLOCK_SIZE);
             const blockStart = size > 0 ? this.blockAllocator.allocate(size) : 0;
 
-            chunkId = this.push(spatialKey, chunkData, {
+            chunkId = this.register(spatialKey, chunkData, {
                 quadOffset: blockStart * Constants.QUAD_BUFFER_BLOCK_SIZE,
                 quadCount,
                 chunk
             });
         } else {
-            const meta = this.getMeta(chunkId);
+            const meta = this.storage.getMeta(chunkId)!;
             const newSize = Math.ceil(quadCount / Constants.QUAD_BUFFER_BLOCK_SIZE);
             const oldSize = Math.ceil(meta.quadCount / Constants.QUAD_BUFFER_BLOCK_SIZE);
 
@@ -79,7 +80,7 @@ export class ChunkRenderRegistry extends ResourceRegistry<ChunkDescriptor, Chunk
                 meta.quadOffset = blockStart * Constants.QUAD_BUFFER_BLOCK_SIZE;
             }
             meta.quadCount = quadCount;
-            this.set(chunkId, chunkData);
+            this.storage.set(chunkId, chunkData);
         }
 
         return chunkId;
@@ -93,7 +94,7 @@ export class ChunkRenderRegistry extends ResourceRegistry<ChunkDescriptor, Chunk
             return undefined;
         }
 
-        const meta = this.getMeta(chunkId);
+        const meta = this.storage.getMeta(chunkId)!;
         if (meta?.mesh) {
             meta.mesh.removeFromParent();
             meta.mesh.geometry.dispose();
@@ -108,7 +109,7 @@ export class ChunkRenderRegistry extends ResourceRegistry<ChunkDescriptor, Chunk
 
         if (chunkId < lastId) {
             const lastKey = this.idToKey(lastId);
-            const lastMeta = this.getMeta(lastId);
+            const lastMeta = this.storage.getMeta(lastId);
 
             // Copy binary slot data and metadata from lastId to chunkId
             this.storage.copySlot(lastId, chunkId);
@@ -130,4 +131,3 @@ export class ChunkRenderRegistry extends ResourceRegistry<ChunkDescriptor, Chunk
         return movedSlot;
     }
 }
-

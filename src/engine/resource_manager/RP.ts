@@ -5,15 +5,12 @@ import { BlockModelRegistry } from './registry/blockModelRegistry';
 import { BlockTextureRegistry } from "./registry/blockTextureRegistry";
 import { BlockPermutationRegistry, BlockTypeRegistry } from './registry/blockTypeRegistry';
 import { CubeGeometryRegistry } from './registry/cubeGeometryRegistry';
-import { WorkerEventType } from './worker/workerDataProtocol';
 import { WorkerEntryPoint } from './workerEntryPoint';
 
 import { GPUResourceManager } from '@engine/render/gpuResourceManager';
 import { BlockMapper } from './parsers/blockMapper';
 import { CullingLayerRegistry, CullingRegistry } from './registry/cullingRegistry';
-import { PackCacheManager } from './cache/packCacheManager';
 import { applyDeltas } from './worker/payloadPacker';
-import { BaseRegistryDelta, restoreDeltaFromCacheRecord } from './delta';
 
 export interface ResourcePackData {
     name: string;
@@ -26,7 +23,7 @@ export type RegistryConstructor<T = any> = new (...args: any[]) => T;
 export class ResourcePack {
     private fileMap: Map<string, ZipFileEntry> = new Map();
     private zipBuffer!: ArrayBuffer;
-    
+
     public parent?: ResourcePack;
     public metadata!: ResourcePackData;
     public gpuResources!: GPUResourceManager;
@@ -179,29 +176,10 @@ export class ResourcePack {
             blockModels: this.get(BlockModelRegistry)
         };
 
-        // Check IndexedDB cache first
-        const cached = await PackCacheManager.getPackDeltas(this.packUrl);
-        if (cached) {
-            console.log(`[ResourcePack] Loaded delta from IndexedDB cache for: ${this.packUrl}`);
-            applyDeltas(registries, cached.deltas);
-            return;
-        }
-
-        // Cache miss: dispatch ZIP slice to worker
         const entryPoint = WorkerEntryPoint.getInstance();
         const zipCopy = this.zipBuffer.slice(0);
 
         const result = await entryPoint.parsePackToDeltas(zipCopy, this.packUrl);
-
-        // Rehydrate worker postMessage payload into active executable delta proxies
-        const executableDeltas: Record<string, BaseRegistryDelta> = {};
-        for (const [key, deltaRecord] of Object.entries(result.deltas)) {
-            executableDeltas[key] = restoreDeltaFromCacheRecord(deltaRecord);
-        }
-
-        applyDeltas(registries, executableDeltas);
-
-        // Cache deltas in IndexedDB for instant warm loads
-        await PackCacheManager.savePackDeltas(this.packUrl, this.metadata, executableDeltas);
+        applyDeltas(registries, result.deltas as any);
     }
 }

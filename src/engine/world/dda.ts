@@ -65,7 +65,7 @@ export class Raycaster {
         this.auxWorldDirection.copy(ray.direction).normalize();
         for (let i = 0; i < bakedGeometry.cubes.length; i++) {
             const bakedCube = bakedGeometry.cubes[i];
-            const cubeView = cubeRegistry.get(bakedCube.cubeId);
+            const cubeView = cubeRegistry.storage.get(bakedCube.cubeId);
             if (!cubeView) continue;
 
             const intersection = this.rayCubeIntersection(ray, cubeView);

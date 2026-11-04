@@ -59,7 +59,7 @@ export class BlockGeometry extends BlockComponent {
         }
         this.modelId = modelId;
 
-        const model = modelRegistry.get(this.modelId);
+        const model = modelRegistry.storage.get(this.modelId);
         if (!model) {
             throw new Error(`BlockModel not found for modelId ${this.modelId} (identifier: "${this.identifier}") in block ${blockType.description}`);
         }

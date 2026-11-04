@@ -77,7 +77,7 @@ export class ChunkManager {
         for (const chunk of this.loadedChunks.values()) {
             const chunkId = this.chunkRegistry.keyToId(chunk.getHash());
             if (chunkId !== undefined) {
-                const meta = this.chunkRegistry.getMeta(chunkId);
+                const meta = this.chunkRegistry.storage.getMeta(chunkId);
                 if (meta?.mesh) {
                     meta.mesh.material = this.chunkMaterial;
                     meta.mesh.geometry.setIndex(gpuResources.indexBuffer);
@@ -169,7 +169,7 @@ export class ChunkManager {
             chunk.status = ChunkState.Meshed;
             const size = quadBuffer.length / QuadStruct.bucketStride;
             const chunkId = this.chunkRegistry.registerChunk(chunk, size);
-            const meta = this.chunkRegistry.getMeta(chunkId);
+            const meta = this.chunkRegistry.storage.getMeta(chunkId)!;
 
             console.log(`[ChunkManager] Meshed chunk at (${chunk.worldPosition.join(", ")}) with ${size} quads.`);
             if (size > 0) {

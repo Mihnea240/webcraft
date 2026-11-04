@@ -13,13 +13,14 @@ type TypedArray =
 
 /**
  * A generic, variable-length StorageUnit backed by any TypedArray constructor.
- * Dynamically handles element size, buffer resizing, and zero-copy worker transfers.
+ * Stores entries in `length | elements` format and indexes directly into `this.array`
+ * without allocating TypedArray view objects on read.
  */
-export class VariableBufferStorageUnit<T extends TypedArray, MetaType> implements StorageUnit<T, MetaType> {
+export class VariableBufferStorageUnit<T extends TypedArray, MetaType = void> implements StorageUnit<number, MetaType> {
     public buffer: ArrayBuffer;
     public array: T;
-    private readonly metadataTable: MetaType[] = [];
-    
+    public readonly metadataTable: MetaType[] = [];
+
     public allocatedLength = 0; // Number of elements allocated in the array
     public size = 0; // Number of logically stored items
     public readonly capacity = undefined;
@@ -49,20 +50,30 @@ export class VariableBufferStorageUnit<T extends TypedArray, MetaType> implement
         }
     }
 
-    public get(id: number): T | undefined {
-        // Returns a view starting at the specified element index (byteOffset = id * bytesPerElement)
-        return new this.ctor(this.buffer, id * this.bytesPerElement) as T;
+    /**
+     * Returns the value at the specified index in the backing TypedArray.
+     * At an entry's base ID, `get(id)` is the length prefix and `get(id + 1 + i)` is element `i`.
+     */
+    public get(id: number): number {
+        return this.array[id];
     }
 
-    public set(id: number, value: T) {
-        this.array.set(value, id);
+    /**
+     * Sets a single numeric value or copies an array of values starting at `id`.
+     */
+    public set(id: number, value: number | ArrayLike<number>): void {
+        if (typeof value === "number") {
+            this.array[id] = value;
+        } else {
+            this.array.set(value, id);
+        }
     }
 
     public getMeta(id: number): MetaType | undefined {
         return this.useMetadata ? this.metadataTable[id] : undefined;
     }
 
-    public setMeta(id: number, value: MetaType) {
+    public setMeta(id: number, value: MetaType): void {
         if (this.useMetadata) {
             this.metadataTable[id] = value;
         }
@@ -73,22 +84,30 @@ export class VariableBufferStorageUnit<T extends TypedArray, MetaType> implement
     }
 
     /**
-     * Appends a variable-length TypedArray packet, returning its start index offset
+     * Allocates and stores a variable-length entry in `length | elements` format,
+     * accepting either an element count (`number`) or an array (`ArrayLike<number>`).
+     * Returns the starting word offset (`id`).
      */
-    public add(value?: T, meta?: MetaType): number {
-        if (value === undefined) {
-            throw new Error("VariableBufferStorageUnit requires a value to determine length for allocation");
+    public add(valueOrCount?: number | ArrayLike<number>, meta?: MetaType): number {
+        if (valueOrCount === undefined) {
+            throw new Error("VariableBufferStorageUnit requires an element count or array to determine length for allocation");
         }
-        const id = this.allocatedLength; // Starting element index is the ID
-        this.allocatedLength += value.length;
+
+        const id = this.allocatedLength;
+        const count = typeof valueOrCount === "number" ? valueOrCount : valueOrCount.length;
+
+        this.allocatedLength += 1 + count;
         this.size++;
 
         this.ensureCapacity(this.allocatedLength);
 
-        // Fast memory copy (memcpy) into the contiguous array
-        this.array.set(value, id);
+        this.array[id] = count;
+        if (typeof valueOrCount === "number") {
+            this.array.fill(0, id + 1, id + 1 + count);
+        } else if (count > 0) {
+            this.array.set(valueOrCount, id + 1);
+        }
 
-        // Store metadata associated with the start of the block
         if (this.useMetadata && meta !== undefined) {
             this.setMeta(id, meta);
         }
@@ -96,7 +115,7 @@ export class VariableBufferStorageUnit<T extends TypedArray, MetaType> implement
         return id;
     }
 
-    private resizeBuffer(newSize: number) {
+    private resizeBuffer(newSize: number): void {
         const newBuffer = new ArrayBuffer(newSize);
         new Uint8Array(newBuffer).set(new Uint8Array(this.buffer));
         this.buffer = newBuffer;
@@ -104,8 +123,7 @@ export class VariableBufferStorageUnit<T extends TypedArray, MetaType> implement
         this.onResize?.(newBuffer);
     }
 
-
-    public placeArrayAt(id: number, value: number[]) { 
+    public placeArrayAt(id: number, value: ArrayLike<number>): void {
         const requiredElements = id + 1 + value.length;
         this.ensureCapacity(requiredElements);
         if (requiredElements > this.allocatedLength) {

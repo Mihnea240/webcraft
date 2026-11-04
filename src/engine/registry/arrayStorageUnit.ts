@@ -1,22 +1,17 @@
 import { StorageUnit } from "./storageUnit";
 
-export class ArrayStorageUnit<ElementType, MetaType> implements StorageUnit<ElementType, MetaType> {
-    private data: ElementType[] = [];
-    private metadata: MetaType[] = [];
+export class ArrayStorageUnit<ElementType, MetaType = void> implements StorageUnit<ElementType, MetaType> {
+    public readonly data: ElementType[] = [];
+    public readonly metadata: MetaType[] = [];
 
-    constructor(initialSize: number = 0, public useMetadata: boolean = true) {
-        this.data = new Array<ElementType>(initialSize);
-        this.metadata = useMetadata ? new Array<MetaType>(initialSize) : [];
-        this.data = [];
-        this.metadata = [];
-    }
+    constructor(_initialSize: number = 0, public useMetadata: boolean = true) {}
 
-    public get(id: number): ElementType | undefined {
+    public get(id: number): ElementType {
         return this.data[id];
     }
 
-    public set(id: number, value: Partial<ElementType>) {
-        if (this.data[id]) {
+    public set(id: number, value: Partial<ElementType> | ElementType) {
+        if (this.data[id] && typeof this.data[id] === "object" && !Array.isArray(this.data[id])) {
             // Apply partial updates if the object already exists
             Object.assign(this.data[id] as any, value);
         } else {
@@ -48,7 +43,7 @@ export class ArrayStorageUnit<ElementType, MetaType> implements StorageUnit<Elem
         return this.data.length;
     }
 
-    public add(value?: Partial<ElementType>, meta?: MetaType): number {
+    public add(value?: Partial<ElementType> | ElementType, meta?: MetaType): number {
         const id = this.data.length;
         this.data.push(value as ElementType);
         if (this.useMetadata && meta !== undefined) {

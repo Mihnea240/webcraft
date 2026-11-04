@@ -62,6 +62,6 @@ export class CullingMapper {
             rules.push(ruleCondition);
         }
 
-        this.cullingRegistry.push(name!, rules, boneNames);
+        this.cullingRegistry.register(name!, rules, boneNames);
     }
 }

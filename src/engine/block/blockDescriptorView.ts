@@ -52,7 +52,7 @@ export class BlockDescriptorView {
     }
 
     getBlockPermutation() {
-        return this.blockPermutation ??= this.permutationRegistry.get(this.descriptor);
+        return this.blockPermutation ??= this.permutationRegistry.getByDescriptor(this.descriptor);
     }
 
     getStateView() { 
@@ -94,7 +94,7 @@ export class BlockDescriptorView {
             if (newPermutation !== oldPermutation) {
                 this.typeRegistry.bakePermutation(newPermutation, blockType, this.context.resourcePack);
             }
-            this.permutationRegistry.push(newDescriptor, newPermutation);
+            this.permutationRegistry.register(newDescriptor, newPermutation);
         }
 
         this.descriptor = newDescriptor;

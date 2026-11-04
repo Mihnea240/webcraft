@@ -1,6 +1,6 @@
 export const enum WorkerEventType {
-    PARSE_RESOURCE_PACK,
-    RESOURCE_PACK_PARSED,
+    PARSE_RESOURCE_PACK = "PARSE_RESOURCE_PACK",
+    RESOURCE_PACK_PARSED = "RESOURCE_PACK_PARSED",
 }
 
 export interface WorkerRequest {

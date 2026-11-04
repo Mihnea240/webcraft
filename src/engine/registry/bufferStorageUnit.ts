@@ -1,13 +1,13 @@
 import { DataViewPacker, Struct } from "bitpacker";
 import { StorageUnit } from "./storageUnit";
 
-export class BufferStorageUnit<TSchema extends Struct<any>, MetaType> implements StorageUnit<any, MetaType> {
+export class BufferStorageUnit<TSchema extends Struct<any>, MetaType = void> implements StorageUnit<any, MetaType> {
     private _buffer: ArrayBuffer;
     private packer: DataViewPacker<TSchema>;
-    private readonly metadataTable: MetaType[] = [];
-    
-    private allocatedLength = 0;
-    private elementStride: number;
+    public readonly metadataTable: MetaType[] = [];
+
+    public allocatedLength = 0;
+    public readonly elementStride: number;
 
     /** Simple callback invoked when backing ArrayBuffer doubles/reallocates */
     public onResize?: (newBuffer: ArrayBuffer) => void;
@@ -19,7 +19,7 @@ export class BufferStorageUnit<TSchema extends Struct<any>, MetaType> implements
         this.packer.setBuffer(this._buffer);
     }
 
-    get buffer() { 
+    get buffer() {
         return this._buffer;
     }
 
@@ -32,7 +32,7 @@ export class BufferStorageUnit<TSchema extends Struct<any>, MetaType> implements
     public get capacity(): number {
         return Math.floor(this._buffer.byteLength / this.elementStride);
     }
- 
+
     public get(id: number) {
         this.packer.byteOffset = id * this.elementStride;
         return this.packer.view;

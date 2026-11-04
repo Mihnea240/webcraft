@@ -65,7 +65,7 @@ export class ChunkIDB{
         };
 
         for (const descriptor of pallet.descriptors) {
-            const blockType = blockTypeRegistry.get(descriptor)!;
+            const blockType = blockTypeRegistry.storage.get(descriptor)!;
             const blockName = blockTypeRegistry.idToKey(descriptor)!;
 
             if (blockType.states === undefined) {

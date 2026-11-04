@@ -1,17 +1,30 @@
 import { TextureStruct } from "@engine/packing_schemas/texture";
 import { InferCPUType } from "bitpacker";
+import { BufferStorageUnit } from "../../registry/bufferStorageUnit";
 import * as Constants from "../constants";
-import { BufferStorageUnit } from "../memory_management/bufferStorageUnit";
+import type { ResourcePack } from "../RP";
 import { ResourceRegistry } from "./resourceRegistry";
 
 // The data layout that gets packed for the GPU
 export type BlockTextureDescriptor = InferCPUType<typeof TextureStruct>;
 
+export interface BlockTextureVolatileEntry {
+    localId: number;
+    basePath: string;
+    ao: number;
+}
+
 /**
  * Holds the local mappings and forwards descriptor storage operations to the GlobalStorage unit.
  */
-export class BlockTextureRegistry extends ResourceRegistry<BlockTextureDescriptor, any> {
-    declare public storage: BufferStorageUnit<typeof TextureStruct, any>;
+export class BlockTextureRegistry extends ResourceRegistry<
+    BlockTextureDescriptor,
+    any,
+    string,
+    BlockTextureVolatileEntry
+> {
+    public static override readonly registryName = "blockTextures";
+    declare public readonly storage: BufferStorageUnit<typeof TextureStruct, any>;
 
     createStorageUnit(): BufferStorageUnit<typeof TextureStruct, any> {
         return new BufferStorageUnit(
@@ -19,5 +32,17 @@ export class BlockTextureRegistry extends ResourceRegistry<BlockTextureDescripto
             Constants.INITIAL_TEXTURE_DESCRIPTOR_BUFFER_SIZE / TextureStruct.stride,
             true
         );
+    }
+
+    public override bindVolatile(entries: BlockTextureVolatileEntry[], activeHead: ResourcePack): void {
+        const headTextures = activeHead.get(BlockTextureRegistry);
+        for (const entry of entries) {
+            const baseTexId = headTextures.keyToId(entry.basePath);
+            if (baseTexId !== undefined) {
+                const targetId = this.sliceStart + entry.localId;
+                this.storage.copySlot(baseTexId, targetId);
+                // TODO: Set view.ambient_occlusion = entry.ao once TextureStruct (§2.3) includes ambient_occlusion
+            }
+        }
     }
 }

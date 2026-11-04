@@ -46,7 +46,7 @@ export class BlockPallet {
         }
 
         const blockType = this.blockTypeRegistry.getByDescriptor(descriptor);
-        const permutation = this.permutationRegistry.get(descriptor);
+        const permutation = this.permutationRegistry.getByDescriptor(descriptor);
 
         if (!blockType || !permutation) {
             throw new Error(`Block type or permutation not found for descriptor ${descriptor}`);

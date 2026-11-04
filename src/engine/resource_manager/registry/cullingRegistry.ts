@@ -1,8 +1,6 @@
-import { ArrayStorageUnit } from "../memory_management";
+import { ArrayStorageUnit } from "../../registry";
 import { CullingCondition } from "../parsers/cullingMapper";
 import { ResourceRegistry } from "./resourceRegistry";
-
-
 
 export class CullingLayerRegistry {
     nameToId: Map<string, number> = new Map();
@@ -36,7 +34,6 @@ export interface CullingRule {
     face: number;
 }
 
-
 export const enum CullingMode {
     NONE = 0,
     FULL_OPAQUE = 1,
@@ -45,6 +42,8 @@ export const enum CullingMode {
 }
 
 export class CullingRegistry extends ResourceRegistry<CullingRule[], string[]> {
+    public static override readonly registryName = "culling";
+    declare public readonly storage: ArrayStorageUnit<CullingRule[], string[]>;
 
     static default = {
         cullingCondition: CullingCondition.OPAQUE,
@@ -53,19 +52,19 @@ export class CullingRegistry extends ResourceRegistry<CullingRule[], string[]> {
         boneId: 0,
         cubeRelativeId: 0,
         face: 0
-    }
+    };
 
     constructor(parent?: ResourceRegistry<CullingRule[], string[]>) {
         super(parent);
         if (!parent) {
-            this.push("none", [], []);
-            this.push("geometry.full_block", [], []);
-            this.push("full_layer", [], []);
+            this.register("none", [], []);
+            this.register("geometry.full_block", [], []);
+            this.register("full_layer", [], []);
         }
     }
 
-    createStorageUnit(): ArrayStorageUnit<CullingRule[], any> {
-        return new ArrayStorageUnit<CullingRule[], any>(1024, true);
+    createStorageUnit(): ArrayStorageUnit<CullingRule[], string[]> {
+        return new ArrayStorageUnit<CullingRule[], string[]>(1024, true);
     }
 
     moldToModel(cullingRule: string, boneNamesToId: Map<string, number>) {
@@ -74,10 +73,11 @@ export class CullingRegistry extends ResourceRegistry<CullingRule[], string[]> {
             return 0;
         }
 
-        const rules = this.get(id);
-        const meta = this.getMeta(id);
+        const rules = this.storage.get(id);
+        const meta = this.storage.getMeta(id);
+        if (!rules || !meta) return id;
 
-        for(let i = 0; i < rules.length; i++) {
+        for (let i = 0; i < rules.length; i++) {
             const rule = rules[i];
             const boneName = meta[i];
             const boneId = boneNamesToId.get(boneName) ?? 0;

@@ -1,9 +1,9 @@
-import { ArrayStorageUnit } from "../memory_management";
+import { ArrayStorageUnit } from "../../registry";
 import { ResourceRegistry } from "./resourceRegistry";
 
-export interface BoneData { 
+export interface BoneData {
     pivot?: [number, number, number];
-    //The range in the cube geometry registry where the cubes for this bone are stored
+    // The range in the cube geometry registry where the cubes for this bone are stored
     cubeStartId: number;
     cubeCount: number;
 }
@@ -23,6 +23,9 @@ export class BlockModel {
  * for offsets, and metadata maps for bone hierarchies, parents, and bounds).
  */
 export class BlockModelRegistry extends ResourceRegistry<BlockModel, any> {
+    public static override readonly registryName = "blockModels";
+    declare public readonly storage: ArrayStorageUnit<BlockModel, any>;
+
     createStorageUnit() {
         return new ArrayStorageUnit<BlockModel, any>(1024, false);
     }

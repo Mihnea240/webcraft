@@ -93,7 +93,7 @@ export class World {
 			return 0;
 		}
 
-		const blockType = typeRegistry.get(typeId)!;
+		const blockType = typeRegistry.storage.get(typeId)!;
 		const stateBits = states ? blockType.states.encode(states) : 0;
 		const descriptor: BlockDescriptor = (stateBits | typeId) >>> 0;
 
@@ -108,7 +108,7 @@ export class World {
 		if (newPermutation !== basePermutation) {
 			typeRegistry.bakePermutation(newPermutation, blockType, this.resourcePack);
 		}
-		permutationRegistry.push(descriptor, newPermutation);
+		permutationRegistry.register(descriptor, newPermutation);
 
 		return descriptor;
 	}

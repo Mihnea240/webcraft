@@ -1,92 +1,63 @@
 import { hash3D } from "src/engine/utils/hash3D";
-import { VariableBufferStorageUnit } from "../memory_management/variableBufferStorageUnit";
+import { VariableBufferStorageUnit } from "../../registry/variableBufferStorageUnit";
+import type { ResourcePack } from "../RP";
+import { BlockTextureRegistry } from "./blockTextureRegistry";
 import { ResourceRegistry } from "./resourceRegistry";
 
-export type AtlasTile = Uint16Array;
+export type AtlasTileVolatileEntry = [localWordOffset: number, texturePath: string];
 
-export class AtlasTileRegistry extends ResourceRegistry<Uint16Array, any> {
-    declare public storage: VariableBufferStorageUnit<Uint16Array, any>;
-    variationStorage!: VariableBufferStorageUnit<Uint16Array, any>;
-    variationWritePointer: number = 1;
+export class AtlasTileRegistry extends ResourceRegistry<
+    number,
+    void,
+    string,
+    AtlasTileVolatileEntry
+> {
+    public static override readonly registryName = "atlasTiles";
+    declare public readonly storage: VariableBufferStorageUnit<Uint16Array, void>;
 
-    constructor(parent?: AtlasTileRegistry) {
-        super(parent);
-        if (parent) {
-            this.variationStorage = parent.variationStorage;
-            this.variationWritePointer = parent.variationWritePointer;
-        } else {
-            this.variationStorage = new VariableBufferStorageUnit<Uint16Array, any>(Uint16Array, 1024, false);
-            this.variationWritePointer = 1;
-        }
+    createStorageUnit(): VariableBufferStorageUnit<Uint16Array, void> {
+        return new VariableBufferStorageUnit<Uint16Array, void>(Uint16Array, 4096, false);
     }
 
-    createStorageUnit(): VariableBufferStorageUnit<Uint16Array, any> {
-        return new VariableBufferStorageUnit<Uint16Array, any>(Uint16Array, 4096, false);
-    }
-
-    pushVariation(variation: number[]) {
-        const id = this.variationWritePointer;
-        this.variationStorage.placeArrayAt(id, variation);
-        this.variationWritePointer += variation.length + 1; // +1 for the length prefix
-        return id;
-    }
-
-    pushWithVariation(name: string, variations: (number | number[])[]) {
-        const data = new Uint16Array(variations.length);
-        for (let i = 0; i < variations.length; i++) {
-            const variation = variations[i];
-            if (Array.isArray(variation)) {
-                data[i] = -this.pushVariation(variation);
-            } else {
-                data[i] = variation;
+    public override bindVolatile(entries: AtlasTileVolatileEntry[], activeHead: ResourcePack): void {
+        const headTextures = activeHead.get(BlockTextureRegistry);
+        for (const [localWordOffset, texturePath] of entries) {
+            const texId = headTextures.keyToId(texturePath);
+            if (texId !== undefined) {
+                this.storage.set(this.sliceStart + localWordOffset, texId);
             }
         }
-        return this.push(name, data, undefined);
     }
 
     /**
-     * Resolves the final texture ID in BlockTextureRegistry.
-     * Fast path: returns direct texture ID with zero hash math.
-     * Slow path: lazily calculates 3D block hash and selects weighted variation.
+     * Resolves the final texture ID in BlockTextureRegistry from a single-buffer `length | elements` entry:
+     * - `len === 1` (`1 | textureId`): Fast path, returns `textureId` with zero hash math.
+     * - `len > 1` (`2N | texId0 | weight0 | ...`): Slow path, hashes 3D block coordinates and picks weighted variant.
      */
     public getTextureId(
         tileId: number,
-        variantId: number,
         worldX: number,
         worldY: number,
         worldZ: number
     ): number {
-        const tileVariants = this.get(tileId);
-        if (!tileVariants || tileVariants.length === 0) return 0;
+        const len = this.storage.get(tileId);
+        if (!len) return 0;
 
-        const clampedVariant = Math.min(variantId, tileVariants.length - 1);
-        const rawEntry = tileVariants[clampedVariant];
-
-        // Convert unsigned 16-bit to signed 16-bit to check for negative flag
-        const entry = (rawEntry << 16) >> 16;
-
-        // Fast path: Direct texture ID (>= 0)
-        if (entry >= 0) {
-            return entry;
+        // Fast path: Single texture (1 | textureId)
+        if (len === 1) {
+            return this.storage.get(tileId + 1);
         }
 
-        // Slow path: Variation entry (< 0). Decode offset (-entry)
-        const varOffset = -entry;
-        const varView = this.variationStorage.get(varOffset);
-        if (!varView) return 0;
-
-        const totalElements = varView[0]; // Length prefix
-        const variationCount = totalElements >> 1; // Pairs of [textureId, weight]
-
-        // On-demand hash calculation ONLY executed when a variation is hit
+        // Slow path: Weighted variations (2N | texId0 | weight0 | ...)
+        const variationCount = len >> 1;
         const blockHash = hash3D(worldX, worldY, worldZ);
         const roll = blockHash % 100;
         let cumulativeWeight = 0;
 
         for (let i = 0; i < variationCount; i++) {
-            const pairIndex = 1 + (i << 1);
-            const textureId = varView[pairIndex];
-            const weight = varView[pairIndex + 1];
+            const pairIndex = tileId + 1 + (i << 1);
+            const textureId = this.storage.get(pairIndex);
+            const weight = this.storage.get(pairIndex + 1);
 
             cumulativeWeight += weight;
             if (roll < cumulativeWeight || i === variationCount - 1) {
