@@ -1,10 +1,10 @@
 import { InferCPUType } from "bitpacker";
-import { BufferStorageUnit } from "../../registry/bufferStorageUnit";
-import { ResourceRegistry } from "./resourceRegistry";
+import { BufferStorageUnit } from "../storage/bufferStorageUnit";
+import { ResourceRegistry } from "../storage/resourceRegistry";
 
-import { Chunk } from "src/engine/chunk";
-import { ChunkDataStruct } from "src/engine/packing_schemas";
-import { BlockAllocator } from "src/engine/utils/blockAllocator";
+import { Chunk } from "@engine/chunk";
+import { ChunkDataStruct } from "@engine/resource_manager/packing_schemas/rp";
+import { BlockAllocator } from "@engine/utils/blockAllocator";
 import * as Three from "three/webgpu";
 
 import * as Constants from "../constants";

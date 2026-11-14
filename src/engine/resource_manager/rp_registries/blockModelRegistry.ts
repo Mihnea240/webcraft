@@ -1,5 +1,5 @@
-import { ArrayStorageUnit } from "../../registry";
-import { ResourceRegistry } from "./resourceRegistry";
+import { ResourceRegistry } from "@engine/resource_manager/resourceRegistry";
+import { ArrayStorageUnit } from "../storage";
 
 export interface BoneData {
     pivot?: [number, number, number];

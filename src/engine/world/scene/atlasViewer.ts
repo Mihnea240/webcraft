@@ -1,4 +1,4 @@
-import { AtlasRegistry } from "src/engine/resource_manager/registry";
+import { AtlasRegistry } from "@engine/resource_manager/rp_registries";
 import { texture, userData, uv, vec2 } from "three/tsl";
 import * as ThREE from "three/webgpu";
 import { World } from "../world";

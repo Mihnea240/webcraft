@@ -1,11 +1,11 @@
-import { ResourcePack } from "src/engine/resource_manager/RP";
+import { ResourcePack } from "@engine/resource_manager/RP";
 import { componentRegistry } from "../componentRegistry";
 import type { BlockType } from "../type";
 import { BlockComponent } from "./base";
 
 import { Geometry } from "@bedrock-types/bp/blocks/blocks";
-import { BlockModelRegistry } from "src/engine/resource_manager/registry";
-import { CullingLayerRegistry, CullingRegistry } from "src/engine/resource_manager/registry/cullingRegistry";
+import { BlockModelRegistry } from "@engine/resource_manager/rp_registries";
+import { CullingLayerRegistry, CullingRegistry } from "@engine/resource_manager/rp_registries/cullingRegistry";
 
 export class MolangEntry {
     condition: string;

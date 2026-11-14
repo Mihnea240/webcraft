@@ -1,4 +1,6 @@
-import { ResourcePack } from "src/engine/resource_manager/RP";
+import { GPUResourceManager } from "@engine/render/resources/gpuResourceManager";
+import { WorldGpuResourceManager } from "@engine/render/resources/worldLocalGpuResourceManager";
+import { ResourcePack } from "@engine/resource_manager/RP";
 import { SceneManager } from "./scene/sceneManager";
 
 import { Player } from "@engine/player";
@@ -7,7 +9,7 @@ import { BlockRefrence } from "@engine/block/blockRefrence";
 import { Chunk } from "../chunk";
 import { ChunkManager } from "../chunk/chunkManager";
 import { PlayerRegistry } from "../player/playerRegistry";
-import { BlockDescriptor, BlockPermutationRegistry, BlockTypeRegistry } from "../resource_manager/registry/blockTypeRegistry";
+import { BlockDescriptor, BlockPermutationRegistry, BlockTypeRegistry } from "../resource_manager/rp_registries/blockTypeRegistry";
 import { Raycaster } from "./dda";
 import { WorldDatabaseManager } from "./io/worldDatabaseManager";
 import { WorldIDB } from "./io/worldIDB";
@@ -16,6 +18,7 @@ import { WorldMetadata } from "./worldMetadata";
 export class World {
 	playerRegistry = new PlayerRegistry();
 	sceneManager = new SceneManager();
+	worldGpuResources = new WorldGpuResourceManager(this);
 	chunkManager = new ChunkManager(this);
 	rayCaster = new Raycaster(this);
 	worldIDB = new WorldIDB(this);
@@ -34,22 +37,15 @@ export class World {
 
 	setResourcePack(resourcePack: ResourcePack) {
 		this.resourcePack = resourcePack;
-		this.chunkManager.initMaterial();
+		this.worldGpuResources.initMaterial(resourcePack);
 		this.sceneManager.setOptions(this.sceneManager.options, resourcePack.gpuResources);
 
 		this.init();
 	}
 
 	async init() {
-		const { scene, renderer } = this.sceneManager;
-		await renderer.init();
-
-		renderer.shadowMap.enabled = false;
-
-		// Pre-compile terrain shader in background matching full scene state
-		if (this.chunkManager.chunkMaterial && this.resourcePack?.gpuResources) {
-			this.resourcePack.gpuResources.precompile(renderer, this.chunkManager.chunkMaterial, scene).catch(console.error);
-		}
+		const device = await GPUResourceManager.getDevice();
+		const renderer = await this.sceneManager.initRenderer(device);
 
 		renderer.setAnimationLoop(this.renderLoop.bind(this));
 	}

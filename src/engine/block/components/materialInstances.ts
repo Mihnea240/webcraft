@@ -1,10 +1,10 @@
-import { ResourcePack } from "src/engine/resource_manager/RP";
+import { ResourcePack } from "@engine/resource_manager/RP";
 import { componentRegistry } from "../componentRegistry";
 import type { BlockType } from "../type";
 import { BlockComponent } from "./base";
 
 import { MaterialInstance, MaterialInstances } from "@bedrock-types/bp/blocks/blocks";
-import { AtlasTileRegistry } from "src/engine/resource_manager/registry";
+import { AtlasTileRegistry } from "@engine/resource_manager/rp_registries";
 
 export type Material = Exclude<MaterialInstance, string>;
 

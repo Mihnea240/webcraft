@@ -1,9 +1,9 @@
-import { fileToJson, ZipFileEntry } from "src/engine/utils/decoders";
-import { CullingLayerRegistry, CullingRegistry, CullingRule } from "../registry/cullingRegistry";
+import { fileToJson, ZipFileEntry } from "@engine/utils/decoders";
+import { CullingLayerRegistry, CullingRegistry, CullingRule } from "../rp_registries/cullingRegistry";
 
 import { BlockCulling } from "@bedrock-types/rp/block_culling/block_culling";
-import Faces from "src/engine/utils/faces";
-import { BlockModelRegistry } from "../registry";
+import Faces from "@engine/utils/faces";
+import { BlockModelRegistry } from "../rp_registries";
 
 
 export const enum CullingCondition {

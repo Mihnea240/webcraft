@@ -1,4 +1,22 @@
-import { WorkerEventType } from "./worker/workerDataProtocol";
+import { ResourcePackDelta } from "../io/resourcePackIO";
+
+export const enum WorkerEventType {
+    PARSE_RESOURCE_PACK = "PARSE_RESOURCE_PACK",
+    RESOURCE_PACK_PARSED = "RESOURCE_PACK_PARSED",
+}
+
+export interface WorkerRequest {
+    type: WorkerEventType;
+    packUrl?: string;
+    zipBuffer: ArrayBuffer;
+}
+
+export interface WorkerResponse {
+    type: WorkerEventType;
+    packUrl?: string;
+    delta: ResourcePackDelta;
+}
+    
 
 export class WorkerEntryPoint {
     private static instance: WorkerEntryPoint | null = null;
@@ -21,7 +39,7 @@ export class WorkerEntryPoint {
      */
     private initWorker() {
         this.worker = new Worker(
-            new URL("./worker/textureHandler.ts", import.meta.url),
+            new URL("./worker/main.ts", import.meta.url),
             { type: "module" }
         );
     }
@@ -29,15 +47,12 @@ export class WorkerEntryPoint {
     /**
      * Dispatches pack ZIP to worker to parse assets in isolation and return deltas.
      */
-    public async parsePackToDeltas(
-        zipBuffer: ArrayBuffer,
-        packUrl?: string
-    ): Promise<{ deltas: Record<string, any>; buffers: ArrayBuffer[] }> {
+    public async parsePackToDeltas(zipBuffer: ArrayBuffer, packUrl?: string) {
         while (this.activePromise) {
             await this.activePromise;
         }
 
-        const promise = new Promise<{ deltas: Record<string, any>; buffers: ArrayBuffer[] }>((resolve, reject) => {
+        const promise = new Promise<WorkerResponse>((resolve, reject) => {
             const request = {
                 type: WorkerEventType.PARSE_RESOURCE_PACK,
                 packUrl,
@@ -46,7 +61,7 @@ export class WorkerEntryPoint {
 
             this.worker.postMessage(request, [zipBuffer]);
 
-            this.worker.onmessage = (event: MessageEvent<any>) => {
+            this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
                 this.activePromise = null;
                 resolve(event.data);
             };

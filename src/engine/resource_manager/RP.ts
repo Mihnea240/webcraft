@@ -1,16 +1,16 @@
 import { extractHeaders, fileToJson, ZipFileEntry } from '@engine/utils/decoders';
-import { AtlasRegistry } from './registry/atlasRegistry';
-import { AtlasTileRegistry } from './registry/atlasTileRegistry';
-import { BlockModelRegistry } from './registry/blockModelRegistry';
-import { BlockTextureRegistry } from "./registry/blockTextureRegistry";
-import { BlockPermutationRegistry, BlockTypeRegistry } from './registry/blockTypeRegistry';
-import { CubeGeometryRegistry } from './registry/cubeGeometryRegistry';
-import { WorkerEntryPoint } from './workerEntryPoint';
+import { AtlasRegistry } from './rp_registries/atlasRegistry';
+import { AtlasTileRegistry } from './rp_registries/atlasTileRegistry';
+import { BlockModelRegistry } from './rp_registries/blockModelRegistry';
+import { BlockTextureRegistry } from "./rp_registries/blockTextureRegistry";
+import { BlockPermutationRegistry, BlockTypeRegistry } from './rp_registries/blockTypeRegistry';
+import { CubeGeometryRegistry } from './rp_registries/cubeGeometryRegistry';
+import { WorkerEntryPoint } from './worker/main';
 
-import { GPUResourceManager } from '@engine/render/gpuResourceManager';
+import { GPUResourceManager } from '@engine/render/resources/gpuResourceManager';
+import { ResourcePackIO } from './io/resourcePackIO';
 import { BlockMapper } from './parsers/blockMapper';
-import { CullingLayerRegistry, CullingRegistry } from './registry/cullingRegistry';
-import { applyDeltas } from './worker/payloadPacker';
+import { CullingLayerRegistry, CullingRegistry } from './rp_registries/cullingRegistry';
 
 export interface ResourcePackData {
     name: string;
@@ -18,7 +18,9 @@ export interface ResourcePackData {
     description: string;
 }
 
-export type RegistryConstructor<T = any> = new (...args: any[]) => T;
+export type RegistryConstructor<T = any> = (new (...args: any[]) => T) & {
+    readonly registryName?: string;
+};
 
 export class ResourcePack {
     private fileMap: Map<string, ZipFileEntry> = new Map();
@@ -28,44 +30,54 @@ export class ResourcePack {
     public metadata!: ResourcePackData;
     public gpuResources!: GPUResourceManager;
 
-    public get pipeline(): GPUResourceManager {
-        return this.gpuResources;
-    }
+    // Store registries keyed by their unique static registryName (e.g. "blockTextures", "cubeGeometries")
+    public readonly registries = new Map<string, any>();
 
-    public set pipeline(val: GPUResourceManager) {
-        this.gpuResources = val;
-    }
-
-    // Store registries keyed by their Class Constructor type
-    public readonly registries = new Map<RegistryConstructor, any>();
-
-    constructor(public packUrl: string) {}
+    constructor(public packUrl: string = "") {}
 
     /**
      * Retrieve a registry dynamically by its class type.
      * Fully type-safe and autocompleted at compile time.
      */
     public get<T>(ctor: RegistryConstructor<T>): T {
-        const registry = this.registries.get(ctor);
+        const key = ctor.registryName ?? ctor.name;
+        const registry = this.registries.get(key);
         if (!registry) {
-            throw new Error(`Registry "${ctor.name}" not found in pack`);
+            throw new Error(`Registry "${key}" not found in pack`);
         }
         return registry as T;
     }
 
+    /**
+     * Retrieve a registry dynamically by its string name.
+     */
+    public getByName(name: string): any {
+        return this.registries.get(name);
+    }
+
+    /**
+     * Registers a registry instance into the pack keyed by its static registryName.
+     */
+    public register<T extends object>(registry: T): T {
+        const ctor = (registry as any).constructor;
+        const key = (registry as any).registryName ?? ctor?.registryName ?? ctor?.name;
+        this.registries.set(key, registry);
+        return registry;
+    }
+
     default() {
-        this.registries.set(BlockTextureRegistry, new BlockTextureRegistry());
-        this.registries.set(AtlasTileRegistry, new AtlasTileRegistry());
-        this.registries.set(AtlasRegistry, new AtlasRegistry());
-        this.registries.set(CubeGeometryRegistry, new CubeGeometryRegistry());
-        this.registries.set(BlockModelRegistry, new BlockModelRegistry());
-        this.registries.set(BlockTypeRegistry, new BlockTypeRegistry());
-        this.registries.set(BlockPermutationRegistry, new BlockPermutationRegistry());
+        this.register(new BlockTextureRegistry());
+        this.register(new AtlasTileRegistry());
+        this.register(new AtlasRegistry());
+        this.register(new CubeGeometryRegistry());
+        this.register(new BlockModelRegistry());
+        this.register(new BlockTypeRegistry());
+        this.register(new BlockPermutationRegistry());
 
-        this.registries.set(CullingLayerRegistry, new CullingLayerRegistry());
-        this.registries.set(CullingRegistry, new CullingRegistry());
+        this.register(new CullingLayerRegistry());
+        this.register(new CullingRegistry());
 
-        this.gpuResources = new GPUResourceManager(this);
+        this.gpuResources = new GPUResourceManager();
     }
 
     linkedClone(newUrl: string): ResourcePack {
@@ -74,8 +86,9 @@ export class ResourcePack {
         clone.gpuResources = this.gpuResources;
 
         // Clone each registry using its constructor type dynamically
-        for (const [Ctor, registry] of this.registries.entries()) {
-            clone.registries.set(Ctor, new Ctor(registry));
+        for (const [name, registry] of this.registries.entries()) {
+            const Ctor = registry.constructor as new (parent?: any) => any;
+            clone.registries.set(name, new Ctor(registry));
         }
 
         return clone;
@@ -96,8 +109,8 @@ export class ResourcePack {
                 current.parent = packToRemove.parent;
 
                 // Loop through constructors to bypass registry parents
-                for (const [Ctor, registry] of current.registries.entries()) {
-                    const targetRegistry = packToRemove.registries.get(Ctor);
+                for (const [name, registry] of current.registries.entries()) {
+                    const targetRegistry = packToRemove.registries.get(name);
                     if (targetRegistry) {
                         registry.removeNode(targetRegistry);
                     }
@@ -143,7 +156,7 @@ export class ResourcePack {
         typeRegistry.bindToRp(this);
 
         // 6. Synchronize newly unpacked binary registry data to GPU pipeline storage buffers and textures
-        this.gpuResources?.syncFromRegistries();
+        this.gpuResources?.syncFromRegistries(this);
     }
 
     private async extractMetadata() {
@@ -168,18 +181,9 @@ export class ResourcePack {
     }
 
     private async parseAssets() {
-        const registries = {
-            blockTextures: this.get(BlockTextureRegistry),
-            atlasTiles: this.get(AtlasTileRegistry),
-            atlasLayers: this.get(AtlasRegistry),
-            cubeGeometries: this.get(CubeGeometryRegistry),
-            blockModels: this.get(BlockModelRegistry)
-        };
-
         const entryPoint = WorkerEntryPoint.getInstance();
-        const zipCopy = this.zipBuffer.slice(0);
+        const result = await entryPoint.parsePackToDeltas(this.zipBuffer, this.packUrl);
 
-        const result = await entryPoint.parsePackToDeltas(zipCopy, this.packUrl);
-        applyDeltas(registries, result.deltas as any);
+        ResourcePackIO.applyRecord(this, result.delta);
     }
 }

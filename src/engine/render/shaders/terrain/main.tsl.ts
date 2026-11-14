@@ -20,7 +20,7 @@ import {
     TslChunkDataStruct,
     TslQuadType,
     TslTextureType
-} from '../../gpuResourceManager';
+} from '../../resources/gpuResourceManager';
 
 import { CUBE_VERTICES_ARRAY, NORMALS_ARRAY, QUAD_UVS_ARRAY } from './constants.tsl';
 

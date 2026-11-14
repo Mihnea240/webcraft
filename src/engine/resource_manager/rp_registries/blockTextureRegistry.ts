@@ -1,9 +1,9 @@
-import { TextureStruct } from "@engine/packing_schemas/texture";
 import { InferCPUType } from "bitpacker";
-import { BufferStorageUnit } from "../../registry/bufferStorageUnit";
+import { TextureStruct } from "@engine/resource_manager/packing_schemas/rp/texture";
 import * as Constants from "../constants";
 import type { ResourcePack } from "../RP";
-import { ResourceRegistry } from "./resourceRegistry";
+import { BufferStorageUnit } from "../storage/bufferStorageUnit";
+import { ResourceRegistry } from "../storage/resourceRegistry";
 
 // The data layout that gets packed for the GPU
 export type BlockTextureDescriptor = InferCPUType<typeof TextureStruct>;

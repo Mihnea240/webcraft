@@ -1,5 +1,6 @@
-import { StorageUnit } from "../../registry/storageUnit";
-import type { ResourcePack } from "../RP";
+import { ResourcePack } from "./RP";
+import { StorageUnit } from "./storage";
+
 
 export abstract class ResourceRegistry<
     ElementType,

@@ -1,6 +1,6 @@
 import type { World } from "@engine/world";
 import { DataViewPacker } from "bitpacker";
-import { BlockDescriptor, BlockPermutation, BlockPermutationRegistry, BlockTypeRegistry } from "src/engine/resource_manager/registry/blockTypeRegistry";
+import { BlockDescriptor, BlockPermutation, BlockPermutationRegistry, BlockTypeRegistry } from "@engine/resource_manager/rp_registries/blockTypeRegistry";
 import { ComponentConstructor } from "./componentRegistry";
 import { BlockType } from "./type";
 

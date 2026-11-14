@@ -1,8 +1,8 @@
-import { hash3D } from "src/engine/utils/hash3D";
-import { VariableBufferStorageUnit } from "../../registry/variableBufferStorageUnit";
+import { hash3D } from "@engine/utils/hash3D";
+import { ResourceRegistry } from "../resourceRegistry";
 import type { ResourcePack } from "../RP";
+import { VariableBufferStorageUnit } from "../storage/variableBufferStorageUnit";
 import { BlockTextureRegistry } from "./blockTextureRegistry";
-import { ResourceRegistry } from "./resourceRegistry";
 
 export type AtlasTileVolatileEntry = [localWordOffset: number, texturePath: string];
 

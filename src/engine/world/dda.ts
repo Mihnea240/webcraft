@@ -1,8 +1,8 @@
 import { InferCPUType } from "node_modules/bitpacker/dist";
 import * as Three from "three";
 import { BlockRefrence } from "../block/blockRefrence";
-import { CubeStruct } from "../packing_schemas";
-import { CubeGeometryRegistry } from "../resource_manager/registry";
+import { CubeStruct } from "../resource_manager/packing_schemas/rp";
+import { CubeGeometryRegistry } from "../resource_manager/rp_registries";
 import { Face } from "../utils/faces";
 import { World } from "./world";
 

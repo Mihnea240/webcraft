@@ -1,8 +1,9 @@
-import { ArrayStorageUnit } from "../../registry";
 import { CullingCondition } from "../parsers/cullingMapper";
-import { ResourceRegistry } from "./resourceRegistry";
+import { ArrayStorageUnit } from "../storage";
+import { ResourceRegistry } from "../storage/resourceRegistry";
 
 export class CullingLayerRegistry {
+    public static readonly registryName = "cullingLayer";
     nameToId: Map<string, number> = new Map();
 
     constructor() {

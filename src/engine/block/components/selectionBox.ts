@@ -1,7 +1,7 @@
 
 
 import { SelectionBox } from "@bedrock-types/bp/blocks/blocks";
-import { ResourcePack } from "src/engine/resource_manager/RP";
+import { ResourcePack } from "@engine/resource_manager/RP";
 import { BlockType, componentRegistry } from "../type";
 import { BlockComponent } from "./base";
 

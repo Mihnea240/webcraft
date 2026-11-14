@@ -2,9 +2,9 @@ import { World } from "../world";
 import { Chunk } from "./chunk";
 
 import { DataViewPacker } from "bitpacker";
-import { QuadStruct } from "../packing_schemas";
 import * as Constants from "../resource_manager/constants";
-import { AtlasTileRegistry } from "../resource_manager/registry/atlasTileRegistry";
+import { QuadStruct } from "../resource_manager/packing_schemas/rp";
+import { AtlasTileRegistry } from "../resource_manager/rp_registries/atlasTileRegistry";
 import Faces from "../utils/faces";
 
 const stride = QuadStruct.bucketStride * 4; // 4 bytes per uint32

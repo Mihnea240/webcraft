@@ -1,5 +1,5 @@
-import { BlockDescriptor, BlockPermutation, BlockPermutationRegistry, BlockTypeRegistry } from "src/engine/resource_manager/registry/blockTypeRegistry";
-import { World } from "src/engine/world";
+import { BlockDescriptor, BlockPermutation, BlockPermutationRegistry, BlockTypeRegistry } from "@engine/resource_manager/rp_registries/blockTypeRegistry";
+import { World } from "@engine/world";
 import { Chunk } from "./chunk";
 
 

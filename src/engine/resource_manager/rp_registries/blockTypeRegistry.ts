@@ -4,11 +4,11 @@ import { BlockComponent } from "@engine/block/components/base";
 import { BlockGeometry } from "@engine/block/components/geometry";
 import { BlockMaterialInstances } from "@engine/block/components/materialInstances";
 import { BlockType } from "@engine/block/type";
-import { ArrayStorageUnit } from "../../registry";
+import { ResourceRegistry } from "../resourceRegistry";
 import { ResourcePack } from "../RP";
+import { ArrayStorageUnit } from "../storage";
 import { BlockModelRegistry } from "./blockModelRegistry";
 import { CubeGeometryRegistry } from "./cubeGeometryRegistry";
-import { ResourceRegistry } from "./resourceRegistry";
 
 /** 32-bit descriptor for a block type and its state:
  * High 16 bits: packed state bitfield
@@ -38,7 +38,7 @@ export class BlockPermutation {
 }
 
 export class BlockTypeRegistry extends ResourceRegistry<BlockType, void, string> {
-    public static override readonly registryName = "blockTypes";
+    public static readonly registryName = "blockTypes";
     declare public readonly storage: ArrayStorageUnit<BlockType, void>;
 
     constructor(parent?: BlockTypeRegistry) {

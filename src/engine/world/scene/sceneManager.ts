@@ -1,5 +1,5 @@
-import { GPUResourceManager } from "@engine/render/gpuResourceManager";
-import { PlayerRegistry } from "src/engine/player/playerRegistry";
+import { PlayerRegistry } from "@engine/player/playerRegistry";
+import { GPUResourceManager } from "@engine/render/resources/gpuResourceManager";
 import Stats from "three/addons/libs/stats.module.js";
 import * as THREE from "three/webgpu";
 import { SelectionBoxComponent } from "../../block/components/selectionBox";
@@ -11,11 +11,14 @@ export interface SceneOptions {
     showAxis?: boolean;
     showGrid?: boolean;
     showAtlasSlices?: boolean;
+
+    powerPreference?: GPUPowerPreference;
+    
 }
 
 export class SceneManager {
     scene: THREE.Scene;
-    renderer: THREE.WebGPURenderer;
+    renderer!: THREE.WebGPURenderer;
 
     selectionMesh = new SelectionMesh();
     axisHelper = new THREE.AxesHelper(96);
@@ -27,13 +30,31 @@ export class SceneManager {
 
     constructor(options: SceneOptions = {}) {
         this.scene = new THREE.Scene();
-        this.renderer = new THREE.WebGPURenderer({ antialias: true });
 
         this.selectionMesh.addToScene(this.scene);
         this.scene.add(this.axisHelper);
         this.scene.add(this.gridHelper);
 
         this.setOptions(options);
+    }
+
+    /**
+     * Initializes the WebGPURenderer with the target device.
+     */
+    public async initRenderer(device: GPUDevice) {
+
+        this.renderer = new THREE.WebGPURenderer({
+            device,
+            antialias: true,
+            powerPreference: this.options.powerPreference || "low-power",
+        });
+
+        await this.renderer.init();
+
+		this.renderer.shadowMap.enabled = false;
+
+
+        return this.renderer;
     }
 
     sizeRenderer(width: number, height: number) {

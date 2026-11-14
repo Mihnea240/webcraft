@@ -1,4 +1,4 @@
-import { Player } from "src/engine/player";
+import { Player } from "@engine/player";
 import { World } from "../world";
 
 export class WorldDatabaseManager {

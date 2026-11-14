@@ -1,6 +1,6 @@
 import { popcount32 } from "@engine/utils/popcount";
-import { BlockDefinitions } from "src/bedrock-types/bp/blocks/blocks";
-import { BlockPermutation } from "src/engine/resource_manager/registry/blockTypeRegistry";
+import { BlockDefinitions } from "@bedrock-types/bp/blocks/blocks";
+import { BlockPermutation } from "@engine/resource_manager/rp_registries/blockTypeRegistry";
 import { ResourcePack } from "../resource_manager/RP";
 import { componentRegistry } from "./componentRegistry";
 import { BlockComponent } from "./components/base";

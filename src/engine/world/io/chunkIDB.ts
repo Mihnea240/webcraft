@@ -1,5 +1,5 @@
-import { BlockPallet, Chunk } from "src/engine/chunk";
-import { BlockPermutationRegistry, BlockTypeRegistry } from "src/engine/resource_manager/registry";
+import { BlockPallet, Chunk } from "@engine/chunk";
+import { BlockPermutationRegistry, BlockTypeRegistry } from "@engine/resource_manager/rp_registries";
 import { World } from "../world";
 
 export type PalletRecord = {

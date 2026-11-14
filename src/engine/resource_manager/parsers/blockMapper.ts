@@ -1,9 +1,9 @@
-import { BlockType } from "src/engine/block/type";
-import { BlockDescriptor, BlockPermutationRegistry, BlockTypeRegistry } from "../registry/blockTypeRegistry";
+import { BlockType } from "@engine/block/type";
+import { BlockDescriptor, BlockPermutationRegistry, BlockTypeRegistry } from "../rp_registries/blockTypeRegistry";
 
 import { BlockBehavior, BlockDefinitions } from "@bedrock-types/bp/blocks/blocks";
 
-import { fileToJson, ZipFileEntry } from "src/engine/utils/decoders";
+import { fileToJson, ZipFileEntry } from "@engine/utils/decoders";
 
 export class BlockMapper {
 

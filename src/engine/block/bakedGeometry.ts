@@ -1,4 +1,4 @@
-import { CullingMode } from "../resource_manager/registry/cullingRegistry";
+import { CullingMode } from "../resource_manager/rp_registries/cullingRegistry";
 
 export interface BakedCube {
     /** Index in CubeGeometryRegistry */

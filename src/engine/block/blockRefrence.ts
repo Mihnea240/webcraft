@@ -1,5 +1,5 @@
 import { Chunk } from "@engine/chunk/";
-import { BlockDescriptor } from "../resource_manager/registry/blockTypeRegistry";
+import { BlockDescriptor } from "../resource_manager/rp_registries/blockTypeRegistry";
 import Faces from "../utils/faces";
 import { World } from "../world";
 import { BlockDescriptorView } from "./blockDescriptorView";

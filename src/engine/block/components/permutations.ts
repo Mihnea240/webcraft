@@ -1,4 +1,4 @@
-import { ResourcePack } from "src/engine/resource_manager/RP";
+import { ResourcePack } from "@engine/resource_manager/RP";
 import { componentRegistry } from "../componentRegistry";
 import type { BlockType } from "../type";
 import { BlockComponent } from "./base";

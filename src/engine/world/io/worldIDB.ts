@@ -1,10 +1,10 @@
-import { Chunk } from "src/engine/chunk";
+import { Chunk } from "@engine/chunk";
 import { World } from "../world";
 import { ChunkIDB, ChunkRecord } from "./chunkIDB";
 import { PlayerIDB, PlayerRecord } from "./playerIDB";
 
 import * as IDB from "idb";
-import { Player } from "src/engine/player";
+import { Player } from "@engine/player";
 
 export type WorldRecord = {
     worldId: string;

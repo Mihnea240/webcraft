@@ -4,6 +4,7 @@ export class AtlasBuilder {
     atlas: Uint8Array;
     private occupancy: Array3D<Uint8Array>;
     private pointer = { x: 0, y: 0 };
+    private maxOccupiedSlotY = -1;
     
     constructor(
         buffer: Uint8Array,
@@ -106,6 +107,9 @@ export class AtlasBuilder {
     }
 
     fits(x: number, y: number, width: number, height: number) {
+        if (x + width > this.occupancy.x || y + height > this.occupancy.y) {
+            return false;
+        }
         for(let i = 0; i < width; i++) {
             for(let j = 0; j < height; j++) {
                 if(this.occupancy.get(x + i, y + j, 0) !== 0) {
@@ -137,11 +141,17 @@ export class AtlasBuilder {
     }
 
     setOccupied(x: number, y: number, width: number, height: number) {
+        this.maxOccupiedSlotY = Math.max(this.maxOccupiedSlotY, y + height - 1);
         for(let i = 0; i < width; i++) {
             for(let j = 0; j < height; j++) {
                 this.occupancy.set(x + i, y + j, 0, 1);
             }
         }
+    }
+
+    /** Number of slot-rows occupied in this layer (0..slotsHeight). */
+    public getUsedSlotRows(): number {
+        return this.maxOccupiedSlotY + 1;
     }
 
     addImage(src: Uint8Array, srcWidth: number, srcHeight: number, position?: { x: number, y: number }) {

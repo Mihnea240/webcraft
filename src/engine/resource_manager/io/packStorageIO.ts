@@ -1,8 +1,8 @@
-import { ArrayStorageUnit } from "../../registry/arrayStorageUnit";
-import { BufferStorageUnit } from "../../registry/bufferStorageUnit";
-import { StorageUnit } from "../../registry/storageUnit";
-import { VariableBufferStorageUnit } from "../../registry/variableBufferStorageUnit";
-import { ResourceRegistry } from "../registry/resourceRegistry";
+import { ResourceRegistry } from "../resourceRegistry";
+import { ArrayStorageUnit } from "../storage/arrayStorageUnit";
+import { BufferStorageUnit } from "../storage/bufferStorageUnit";
+import { StorageUnit } from "../storage/storageUnit";
+import { VariableBufferStorageUnit } from "../storage/variableBufferStorageUnit";
 
 export type Constructor<T = any> = abstract new (...args: any[]) => T;
 

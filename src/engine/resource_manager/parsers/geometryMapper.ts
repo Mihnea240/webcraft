@@ -1,15 +1,15 @@
 import { Bones, Cubes } from "@bedrock-types/rp/models/entity/model_entity";
-import { BlockModel, BlockModelRegistry, CubeGeometryMetadata, CubeGeometryRegistry } from "../registry";
+import { BlockModel, BlockModelRegistry, CubeGeometryMetadata, CubeGeometryRegistry } from "../rp_registries";
 
 import { InferCPUType } from "bitpacker";
-import { CubeStruct } from "src/engine/packing_schemas/cube";
-import Faces from "src/engine/utils/faces";
-import { packQuaternion } from "src/engine/utils/quaternion";
+import { CubeStruct } from "@engine/resource_manager/packing_schemas/rp/cube";
+import Faces from "@engine/utils/faces";
+import { packQuaternion } from "@engine/utils/quaternion";
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 
 import { fileToJson, ZipFileEntry } from "@engine/utils/decoders";
-// import { Cube } from "src/bedrock-types/rp/block_culling/block_culling";
-import { Geometry, Model } from "src/bedrock-types/rp/models/entity/model_entity";
+// import { Cube } from "@bedrock-types/rp/block_culling/block_culling";
+import { Geometry, Model } from "@bedrock-types/rp/models/entity/model_entity";
 
 type Cube = Cubes[number] & { inset?: number };
 

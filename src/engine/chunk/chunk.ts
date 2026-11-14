@@ -1,6 +1,6 @@
-import { BlockDescriptor } from "src/engine/resource_manager/registry/blockTypeRegistry";
-import { Array3D } from "src/engine/utils/array3D";
-import { World } from "src/engine/world";
+import { BlockDescriptor } from "@engine/resource_manager/rp_registries/blockTypeRegistry";
+import { Array3D } from "@engine/utils/array3D";
+import { World } from "@engine/world";
 import { BlockPallet } from "./pallet";
 
 export const enum ChunkState { 

@@ -1,7 +1,7 @@
-import { CubeStruct } from "@engine/packing_schemas/cube";
 import { InferCPUType } from "bitpacker";
-import { BufferStorageUnit } from "../../registry/bufferStorageUnit";
-import { ResourceRegistry } from "./resourceRegistry";
+import { CubeStruct } from "@engine/resource_manager/packing_schemas/rp/cube";
+import { BufferStorageUnit } from "../storage/bufferStorageUnit";
+import { ResourceRegistry } from "../storage/resourceRegistry";
 
 export type CubeGeometryDescriptor = InferCPUType<typeof CubeStruct>;
 export type CubeGeometryMetadata = [string, string, string, string, string, string];

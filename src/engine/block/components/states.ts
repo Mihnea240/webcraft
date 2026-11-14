@@ -1,10 +1,10 @@
-import { States } from "src/bedrock-types/bp/blocks/blocks";
+import { States } from "@bedrock-types/bp/blocks/blocks";
 import { componentRegistry } from "../componentRegistry";
 import type { BlockType } from "../type";
 import { BlockComponent } from "./base";
 
 import { Bit, DataViewPacker, Struct } from "bitpacker";
-import { ResourcePack } from "src/engine/resource_manager/RP";
+import { ResourcePack } from "@engine/resource_manager/RP";
 
 export class BlockStates extends BlockComponent {
     public packer!: DataViewPacker; 

@@ -1,10 +1,10 @@
 import { AtlasBuilder } from "@engine/utils/atlasBuilder";
 import { extractFromImageFile, fileToJson, ZipFileEntry } from "@engine/utils/decoders";
-import { AtlasRegistry, AtlasTileRegistry, BlockTextureRegistry } from "../registry";
+import { AtlasCategory, AtlasRegistry, AtlasTileRegistry, BlockTextureRegistry } from "../rp_registries";
 
 import * as Constants from "../constants";
 
-import { colorFromHex, imageWithOverlay, imageWithTint } from "src/engine/utils/imageManipulations";
+import { colorFromHex, imageWithOverlay, imageWithTint } from "@engine/utils/imageManipulations";
 
 import type { FlipbookTexture, FlipbookTextureFile } from "@bedrock-types/rp/textures/flipbook_textures";
 import type { TerrainTextureFile, Texture2, TextureData1, Variantions } from "@bedrock-types/rp/textures/terrain_texture";
@@ -14,20 +14,33 @@ type ImageConfig = {
     frames?: number[]; // Optional frames for flipbook textures
 
     // The name registered in the texture registry for this entry
-    //For enties with tint/overlay, it will be diffrent from the path
+    // For entries with tint/overlay, it will be different from the path
     textureRegistryName: string;
     path: string; // Path to the texture file (without extension)
-} & Texture2
+} & Texture2;
 
 type TextureSetResult = {
     colorTexture: { width: number, height: number, data: Uint8Array };
     mersTexture?: { width: number, height: number, data: Uint8Array };
+};
+
+export interface AtlasWorkerBand {
+    category: AtlasCategory;
+    localLayerIndex: number;
+    rowCount: number;
+    padding: number;
+    colorBuffer: ArrayBuffer;
+    mersBuffer?: ArrayBuffer;
+}
+
+interface LocalLayer {
+    color: AtlasBuilder;
+    mers?: AtlasBuilder;
+    hasMers: boolean;
 }
 
 class TerrainParser {
-    constructor(private terrainTextureJson: TerrainTextureFile) {
-
-    }
+    constructor(private terrainTextureJson: TerrainTextureFile) {}
 
     *enties(entry: TextureData1) {
         if (Array.isArray(entry.textures)) {
@@ -103,12 +116,12 @@ class TerrainParser {
 }
 
 export class TextureMapper {
-
     terrainTextureJson!: TerrainTextureFile;
     flipbookTextureJson!: FlipbookTextureFile;
 
-    colorAtlasBuilder!: AtlasBuilder;
-    mersAtlasBuilder!: AtlasBuilder;
+    public localLayers: LocalLayer[] = [];
+    public padding: number = 8;
+    public category: AtlasCategory = AtlasCategory.Terrain;
 
     public fallbackTextureId!: number;
     terrainParser!: TerrainParser;
@@ -122,15 +135,27 @@ export class TextureMapper {
         public useMers: boolean = false
     ) {}
 
-    initAtlasBuilders(atlasBuffer: ArrayBuffer, padding: number) {
+    get colorAtlasBuilder(): AtlasBuilder {
+        return this.localLayers[0]?.color;
+    }
+
+    get mersAtlasBuilder(): AtlasBuilder | undefined {
+        return this.localLayers[0]?.mers;
+    }
+
+    private createLocalLayer(padding: number): LocalLayer {
         const [width, height] = Constants.ATLAS_DIMENSIONS;
-        const ATLAS_SIZE = width * height * 4; // Assuming RGBA format
+        const layerBytes = width * height * 4;
+        const colorArray = new Uint8Array(layerBytes);
+        const colorBuilder = new AtlasBuilder(colorArray, width, height, 16, padding);
 
-        const colorArray = new Uint8Array(atlasBuffer, 0, ATLAS_SIZE);
-        const mersArray = new Uint8Array(atlasBuffer, ATLAS_SIZE, ATLAS_SIZE);
-
-        this.colorAtlasBuilder = new AtlasBuilder(colorArray, width, height, 16, padding);
-        this.mersAtlasBuilder = new AtlasBuilder(mersArray, width, height, 16, padding);
+        const layer: LocalLayer = {
+            color: colorBuilder,
+            mers: undefined,
+            hasMers: false
+        };
+        this.localLayers.push(layer);
+        return layer;
     }
 
     get missing() {
@@ -218,8 +243,8 @@ export class TextureMapper {
         }
 
         this.terrainTextureJson = fileToJson(this.zipBuffer, terrainTextureFile);
-
-        this.initAtlasBuilders(this.atlasRegistry.atlasBuffer, this.terrainTextureJson.padding ?? 8);
+        this.padding = this.terrainTextureJson.padding ?? 8;
+        this.createLocalLayer(this.padding);
         this.terrainParser = new TerrainParser(this.terrainTextureJson);
 
         // Extract flipbook texture json
@@ -246,28 +271,26 @@ export class TextureMapper {
                 console.error("[Terrain]", error);
             }
         }
-
-        const baseOffset = this.atlasRegistry.storage.writePointer();
-        this.atlasRegistry.storage.add({
-            filledSpots: 0,
-            mers: false,
-            offset: baseOffset,
-            padding: this.colorAtlasBuilder.padding,
-            occupancy: this.colorAtlasBuilder.getOccupancy(),
-            pointer: this.colorAtlasBuilder.getPointer()
-        });
-        if (this.useMers && this.mersAtlasBuilder) {
-            this.atlasRegistry.storage.add({
-                filledSpots: 0,
-                mers: true,
-                offset: baseOffset + 1,
-                padding: this.mersAtlasBuilder.padding,
-                occupancy: this.mersAtlasBuilder.getOccupancy(),
-                pointer: this.mersAtlasBuilder.getPointer()
-            });
-        }
     }
 
+    public extractAtlasBands(): AtlasWorkerBand[] {
+        const bands: AtlasWorkerBand[] = [];
+        for (let i = 0; i < this.localLayers.length; i++) {
+            const layer = this.localLayers[i];
+            const rowCount = layer.color.getUsedSlotRows();
+            if (rowCount <= 0) continue;
+
+            bands.push({
+                category: this.category,
+                localLayerIndex: i,
+                rowCount,
+                padding: this.padding,
+                colorBuffer: layer.color.atlas.buffer as ArrayBuffer,
+                mersBuffer: layer.hasMers && layer.mers ? (layer.mers.atlas.buffer as ArrayBuffer) : undefined
+            });
+        }
+        return bands;
+    }
 
     addTerrainEntry(name: string, entry: TextureData1) {
         const isMultiArray = Array.isArray(entry.textures) && entry.textures.length > 1;
@@ -353,16 +376,14 @@ export class TextureMapper {
         config.textureRegistryName = config.path = flipbook_texture!;
         config.frames = animationFrames;
 
-        config.position = this.addTexture(textures.colorTexture, config, this.colorAtlasBuilder);
-        if (textures.mersTexture) {
-            this.addTexture(textures.mersTexture, config, this.mersAtlasBuilder);
-        }
+        const pos = this.addTexture(textures.colorTexture, config, textures.mersTexture);
 
         const id = this.blockTextureRegistry.register(config.textureRegistryName);
         const view = this.blockTextureRegistry.storage.get(id)!;
 
-        view.atlas_u = config.position.x;
-        view.atlas_v = config.position.y;
+        view.atlas_u = pos.x;
+        view.atlas_v = pos.y;
+        view.atlas_w = pos.localLayerIndex;
         view.texture_v_exponent = view.texture_u_exponent = Math.log2(width);
         view.a_framae_cnt = animationFrames.length;
         view.a_speed = ticks_per_frame ?? 1;
@@ -382,10 +403,7 @@ export class TextureMapper {
             return this.missing;
         }
 
-        const pos = this.addTexture(colorTexture, config, this.colorAtlasBuilder);
-        if (mersTexture) {
-            this.addTexture(mersTexture, config, this.mersAtlasBuilder);
-        }
+        const pos = this.addTexture(colorTexture, config, mersTexture);
 
         const width = colorTexture.width;
         const height = config.frames ? colorTexture.width : colorTexture.height;
@@ -394,14 +412,37 @@ export class TextureMapper {
         const view = this.blockTextureRegistry.storage.get(id)!;
         view.atlas_u = pos.x;
         view.atlas_v = pos.y;
+        view.atlas_w = pos.localLayerIndex;
         view.texture_u_exponent = Math.log2(width);
         view.texture_v_exponent = Math.log2(height);
 
         return id;
     }
 
-    //Used to attach the texture to the atlas and return the position of the texture in the atlas
-    addTexture(texture: { width: number, height: number, data: Uint8Array }, config?: ImageConfig, atlas = this.colorAtlasBuilder) {
+    private getNextPosition(neededWidth: number, neededHeight: number): { position: { x: number; y: number }; layerIndex: number } {
+        for (let i = 0; i < this.localLayers.length; i++) {
+            const layer = this.localLayers[i];
+            const pos = layer.color.getNextAvailablePosition(neededWidth, neededHeight);
+            if (pos) {
+                return { position: pos, layerIndex: i };
+            }
+        }
+
+        const newLayer = this.createLocalLayer(this.padding);
+        const layerIndex = this.localLayers.length - 1;
+        const pos = newLayer.color.getNextAvailablePosition(neededWidth, neededHeight);
+        if (!pos) {
+            throw new Error(`Could not find available position in new atlas layer for image of size ${neededWidth}x${neededHeight}`);
+        }
+        return { position: pos, layerIndex };
+    }
+
+    // Used to attach the texture to the atlas and return the position of the texture in the atlas
+    addTexture(
+        texture: { width: number, height: number, data: Uint8Array },
+        config?: ImageConfig,
+        mersTexture?: { width: number, height: number, data: Uint8Array }
+    ): { x: number; y: number; localLayerIndex: number } {
         const { width, height, data } = texture;
 
         if (config?.tint_color) {
@@ -411,27 +452,56 @@ export class TextureMapper {
         }
 
         if (config?.frames) {
-            const totalHeight = config.frames.length * (width + atlas.padding * 2) - atlas.padding * 2;
-            const position = config.position ?? this.colorAtlasBuilder.getNextAvailablePosition(width, totalHeight);
-            if (!position) {
-                throw new Error("Could not find available position in atlas for image of size " + width + "x" + totalHeight);
+            const totalHeight = config.frames.length * (width + this.padding * 2) - this.padding * 2;
+            const { position, layerIndex } = this.getNextPosition(width, totalHeight);
+            const layer = this.localLayers[layerIndex];
+
+            if (mersTexture && this.useMers) {
+                layer.hasMers = true;
+                if (!layer.mers) {
+                    const [atlasWidth, atlasHeight] = Constants.ATLAS_DIMENSIONS;
+                    layer.mers = new AtlasBuilder(new Uint8Array(atlasWidth * atlasHeight * 4), atlasWidth, atlasHeight, 16, this.padding);
+                }
             }
 
             const frameSize = width * width * 4; // Assuming RGBA format
-            const frameSpan = Math.ceil((width + 2 * atlas.padding) / atlas.unitSize);
+            const frameSpan = Math.ceil((width + 2 * this.padding) / layer.color.unitSize);
             let framePosition = { x: position.x, y: position.y };
 
             for (const frameIndex of config.frames) {
                 const frameOffset = frameIndex * frameSize;
                 const frameData = new Uint8Array(data.buffer, data.byteOffset + frameOffset, frameSize);
+                layer.color.addImage(frameData, width, width, framePosition);
 
-                atlas.addImage(frameData, width, width, framePosition);
+                if (mersTexture && layer.mers) {
+                    const mersData = mersTexture.data;
+                    const mersFrameData = new Uint8Array(mersData.buffer, mersData.byteOffset + frameOffset, frameSize);
+                    layer.mers.addImage(mersFrameData, width, width, framePosition);
+                }
+
                 framePosition.y += frameSpan; // Move to the next row for the next frame
             }
 
-            return position;
+            return { x: position.x, y: position.y, localLayerIndex: layerIndex };
         }
 
-        return atlas.addImage(data, width, height, config?.position);
+        const { position, layerIndex } = this.getNextPosition(width, height);
+        const layer = this.localLayers[layerIndex];
+
+        if (mersTexture && this.useMers) {
+            layer.hasMers = true;
+            if (!layer.mers) {
+                const [atlasWidth, atlasHeight] = Constants.ATLAS_DIMENSIONS;
+                layer.mers = new AtlasBuilder(new Uint8Array(atlasWidth * atlasHeight * 4), atlasWidth, atlasHeight, 16, this.padding);
+            }
+        }
+
+        layer.color.addImage(data, width, height, position);
+
+        if (mersTexture && layer.mers) {
+            layer.mers.addImage(mersTexture.data, width, height, position);
+        }
+
+        return { x: position.x, y: position.y, localLayerIndex: layerIndex };
     }
 }

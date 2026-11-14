@@ -13,11 +13,11 @@
     "incremental": true,
     "tsBuildInfoFile": "./node_modules/.cache/webcraft.tsbuildinfo",
     "paths": {
-      "*": ["./*"],
       "@engine/*": ["./src/engine/*"],
       "@utils/*": ["./src/engine/utils/*"],
       "@web_components": ["./src/web_components/index.ts"],
       "@bedrock-types/*": ["./src/bedrock-types/*"],
+      "@resource-manager/*": ["./src/engine/resource_manager/*"],
       "web-components": ["../web-components/core/decorators/index"],
       "web-components/*": ["../web-components/core/*"]
     },
