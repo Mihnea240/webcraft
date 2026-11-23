@@ -48,18 +48,24 @@
 | 0..15 | `geometry_id` | FK into `CubeGeometryRegistry` |
 | 16..31 | `texture_id` | FK into `BlockTextureRegistry` |
 
-**Word 2: corner light** (4 corners x 8 bits)
+**Word 2 & Word 3: smooth corner light (`6 b + 6 b`), `corner_ao`, and `random_offset_id`** (64 bits total, zero wasted bits)
 
-For corner `i`: `block` at bits `[8i .. 8i+3]`, `sky` at bits `[8i+4 .. 8i+7]`. Range 0..15.
+`ambient_occlusion` is moved out of `QuadStruct` into `TextureStruct` (2.3), freeing 8 bits so each of the 4 corners stores **6-bit `block_light` + 6-bit `sky_light`** (0.25-step smooth light average across the corner's 4 touching voxels: sum in `0..60`, fitting in `0..63`) alongside `corner_ao` and `random_offset_id`:
 
-**Word 3**
+- **Word 2 (32 b):**
+  - `0..5`: `corner[0].block_light` (6 b, `0..60` = sum of 4 voxels)
+  - `6..11`: `corner[0].sky_light` (6 b, `0..60`)
+  - `12..17`: `corner[1].block_light` (6 b)
+  - `18..23`: `corner[1].sky_light` (6 b)
+  - `24..31`: `corner_ao[0..3]` (4 × 2 b: `0` = unoccluded, `3` = max)
+- **Word 3 (32 b):**
+  - `0..5`: `corner[2].block_light` (6 b)
+  - `6..11`: `corner[2].sky_light` (6 b)
+  - `12..17`: `corner[3].block_light` (6 b)
+  - `18..23`: `corner[3].sky_light` (6 b)
+  - `24..31`: `random_offset_id` (8 b; jitter preset id, `0` = none; indexes `jitterPresets`, see 2.7)
 
-| Bits | Field | Status | Notes |
-| :--- | :--- | :--- | :--- |
-| 0..1, 2..3, 4..5, 6..7 | `corner_ao[0..3]` | IMPL | 0 = unoccluded, 3 = max |
-| 8..15 | `ambient_occlusion` (8 b) | IMPL, **moving to `TextureStruct`** | Face-wide AO strength (8 b, mapped from Bedrock's float AO exponent/multiplier) moves to `TextureStruct` (see 2.3) so the mesher does not copy it per quad. |
-| 16..23 | `random_offset_id` | IMPL | jitter preset id, 0 = none; indexes `jitterPresets` (see 2.7) |
-| 24..31 | reserved / padding | | (Bits 8..15 also become free once `ambient_occlusion` moves to `TextureStruct`) |
+> **Why `6 b + 6 b`:** Each corner already averages up to 4 neighbor light values (`0..15`); storing the integer sum `0..60` (decoded via `* 0.25` in the shader) preserves exact `0.25`-step smooth lighting per vertex and avoids fragment-shader bilinear blending. During GPU compute relighting (3.7), bits `24..31` of both Word 2 (`corner_ao`) and Word 3 (`random_offset_id`) are preserved with `& 0xFF000000`.
 
 ### 2.2 CubeStruct (48 B, `array<vec4<u32>, 3>`)
 
@@ -132,7 +138,7 @@ Proposed layout **[PROPOSED]**: tile dimensions in 16 px multiples (matching the
 | 1 | 16..23 | `a_speed` (8 b, ticks per frame, byte-aligned) |
 | 1 | 24..31 | `ambient_occlusion` (8 b, byte-aligned; float mapped to 0..255, cloned per material instance when overridden) |
 
-Non-square tiles are allowed by the format (`AtlasBuilder` occupancy grid already tracks 2D `neededWidth x neededHeight` slots). When a block's `material_instances` specifies a non-default `ambient_occlusion != 1.0`, the pack allocates a dedicated `TextureStruct` slot in its own slice at parse time; during `bindToRp()`, the relocation pass copies the winning base `TextureStruct` into that dedicated slot in-place and stamps the custom 8-bit `ambient_occlusion` (5.6).
+Non-square tiles are allowed by the format (`AtlasBuilder` occupancy grid already tracks 2D `neededWidth x neededHeight` slots). Base unique textures/flipbooks live 1:1 in Bucket 1 (`BlockTextureRegistry`). When a block's `material_instances` overrides `ambient_occlusion` (`!= 1.0`, Bedrock `0..10` range), the world's Bucket 2 context (`WorldRegistryContext`, see `REGISTRY_SPEC.md`) allocates a derived `TextureStruct` slot from `BlockTextureRegistry`'s free-list, copies the winning base `TextureStruct`, and stamps the custom 8-bit `ambient_occlusion` — preserving Bucket 1 immutability across worlds.
 
 ### 2.4 ChunkDataStruct and quad-to-chunk addressing
 
@@ -153,31 +159,36 @@ Quads carry no chunk id. Binding is per draw call:
 
 **Alternative: Instanced Quad Pages (single draw call) [PROPOSED, to benchmark]:**
 
-- `BlockAllocator` already allocates `quadBuffer` in fixed-size blocks (`QUAD_BUFFER_BLOCK_SIZE`, e.g. 128 or 256 quads).
+- `BlockAllocator` already allocates `quadBuffer` in fixed-size blocks (`QUAD_BUFFER_BLOCK_SIZE`, e.g. 64 or 128 quads for opaque/cutout — 64 quads = 256 verts keeps tail waste near ~5% while hitting full 32/64-wide GPU vertex warps).
 - Draw the entire pass in **one instanced draw call**: `indexCount = BLOCK_SIZE * 6`, `instanceCount = numActiveBlocks`.
 - Attach a per-instance vertex attribute `ivec2(blockOffset, chunkId)` (8 B per active block) via `InstancedBufferAttribute`. The hardware input assembler supplies both values directly in registers — zero extra storage buffer indirection and zero bits added to `QuadStruct`.
 - In the vertex shader: `quadId = blockOffset + (vertexIndex >> 2)`. World position is offset by `chunksStorageNode[chunkId].xyz * 16`.
 - **Partially-filled tail blocks:** unused trailing quad slots in a chunk's last block are zeroed (`0`), collapsing their 4 vertices to `(0, 0, 0)`. The GPU triangle setup discards zero-area degenerate triangles before rasterization.
-- **Tradeoff to benchmark (vs. 1 draw per chunk):** eliminates 1,000+ Three.js `Mesh` draw calls/uniform updates per frame and shrinks the shared `indexBuffer` from 6 MB (`MAX_QUADS_PER_CHUNK`) down to 6 KB (`BLOCK_SIZE`), at the cost of vertex shader invocations on ~`BLOCK_SIZE / 2` degenerate tail quads per chunk.
+- **Tradeoff to benchmark (vs. 1 draw per chunk):** eliminates 1,000+ Three.js `Mesh` draw calls/uniform updates per frame and shrinks the shared `indexBuffer` from 6 MB (`MAX_QUADS_PER_CHUNK`) down to a few KB (`BLOCK_SIZE`), at the cost of vertex shader invocations on ~`BLOCK_SIZE / 2` degenerate tail quads per chunk.
+- **Translucent pass page-size & sorting ideas (needs closer analysis, does not affect `QuadStruct`):** translucent chunks are often sparse (e.g. 4–24 quads) and order-dependent (cannot be split across multiple size-bucket draws). Two candidate designs to evaluate alongside OIT:
+  - *Smaller uniform translucent pages (`BLOCK_SIZE = 16` or `32`)*: 16 quads = 64 verts matches 1 full 64-wide wavefront / 2 × 32-wide warps with ~7.5 wasted tail quads/chunk, while keeping back-to-front instance sorting in one instanced draw call (`translucentInstanceBuffer` ordered far-to-near).
+  - *Per-chunk GPU workgroup bitonic sort (Idea)*: for nearby non-coplanar translucent chunks (skipping flat coplanar water layers), a 1-pass compute shader loads up to 512 quads + `(distSq, tid)` keys into `var<workgroup>` (`12 KB <= 16 KB`), sorts descending (`-1.0` for tail slots), and writes sorted `QuadStruct`s back across `pageOffsets[tid >> PAGE_SHIFT] + (tid & PAGE_MASK)` in-place in VRAM — keeping translucent quads VRAM-only and preserving GPU-relit lighting in Words 2 & 3 (fallback/scratch needed above 512 quads). Alternative: classic per-chunk sorted index draws for translucent chunks only.
 
 **Chunk record purpose:** per-chunk data that quads must not carry, currently planned for **biome tinting**.
 
-**Biome tint design [PROPOSED]:**
+**Biome tint design [PROPOSED — Decided]:**
 
-- `tint_method` (6 b, per quad) selects the tint *channel* (grass, foliage, water, fixed colors, ...). Only biome-dependent channels read chunk data.
-- **Coarse 3D biome-id grid (author's direction):** each chunk stores a 4 x 4 x 4 grid of biome ids (one id per 4 x 4 x 4 block cell, 8 bits each = 64 cells = 64 B = four `vec4<u32>`), in a separate storage buffer. `ChunkDataStruct`'s free 4th word can hold the grid index/offset.
-  - Resolution is a tunable: sampling every 4 blocks = 64 B per chunk; every 2 blocks (8 x 8 x 8) = 512 B per chunk (own estimate).
-  - Example: local block (9, 5, 2) -> cell (2, 1, 0) -> index `x + 4*z + 16*y` = 18 (index order is an implementation choice).
-- **Vertex shader:** `biomeId = grid[cell(x, y, z)]`, then `color = biomeColorTable[biomeId][channel]`, multiplied into `vColor`. The color lookup happens on the GPU.
-- **Biome color table:** one global buffer with a color per biome per channel, filled from the pack's biome data. A pack color change updates only this table.
-- A biome change in a chunk rewrites 64 B. **No remesh** in either case.
-- Cost: two dependent storage loads per tinted vertex (grid, then table).
-- **Limitation:** colors change in steps at cell borders (every 4 blocks, or 2). **[TODO: decide blending]**
-  - (a) No blending (simplest).
-  - (b) Shader blends neighbouring cells bilinearly. Needs neighbour data at chunk edges, e.g. a 1-cell border (6 x 6 x 6 = 216 B) copied by the CPU.
-  - (c) CPU pre-resolves final colors per column or corner (about 3 KB per chunk, own estimate), so the shader does one load. Smoothest, but pack color changes need a rebuild of those grids.
-- Vertical variation is represented because the grid is 3D.
-- **[TODO: verify]** Bedrock's actual biome storage format and how it derives tint colors (per-biome color vs. position-dependent). The design assumes a biome id fully determines the channel color.
+- **`tint_method` (6 b, per quad)** selects the tint channel (`none`, `grass`, `default_foliage`, `birch_foliage`, `evergreen_foliage`, `dry_foliage`, `water`, or fixed tint indices). Untinted blocks (`tint_method == 0`, ~80–90% of quads) skip all biome lookups.
+- **Pack-load `biomeColorTable[biomeId][tint_method]`:**
+  - Colormap PNGs (`textures/colormap/grass.png`, `foliage.png`, `birch.png`, `evergreen.png`, `dry_foliage.png`, `swamp_grass.png`, `swamp_foliage.png`) are **evaluated once on pack/world load and discarded** — never kept resident for runtime sampling.
+  - Each `(biomeId, tint_method)` entry resolves to a constant RGB color using:
+    1. Default `minecraft:climate` (`AdjTemp = clamp(temperature, 0, 1)`, `AdjDownfall = clamp(downfall, 0, 1) * AdjTemp`) sampled against the channel's colormap, OR
+    2. `resource_pack/biomes/*.client_biome.json` overrides (`minecraft:grass_appearance`, `minecraft:foliage_appearance`, `minecraft:dry_foliage_color`, `minecraft:water_appearance`) — literal hex colors (e.g. `mesa`), named colormaps (`swamp_grass`, `swamp_foliage`), and `grass_is_shaded` (Dark Forest multiplier). *(Note: `minecraft:map_tints` in BP biome JSON controls the in-game filled map item only, not 3D world rendering.)*
+  - **Why RGB is resolved before blending (never blending `(temperature, downfall)`):** Override biomes (`mesa`, `swamp`, `water`) bypass `grass.png`/`foliage.png` entirely, and interpolating 2D colormap coordinates between contrasting climates (e.g. cold ↔ dry) cuts across unrelated green interior pixels on `grass.png`.
+- **Per-chunk storage (`ChunkDataStruct` 4th word):**
+  - **Bit 31 (`isGrid`):**
+    - `0` (~85% single-biome chunks, uniform across the chunk + its 1-cell blend border): bits `0..30` hold the constant **`biomeId`** directly (**0 extra grid bytes**). Vertex shader does 1 L1-cached read into `biomeColorTable[biomeId][tint_method]`.
+    - `1` (~15% biome-border chunks): bits `0..30` hold **`biomeGridOffset`** into a shared biome-grid storage buffer containing **one `6×6×6` grid of `u8 biomeId`s (216 B)** per border chunk (`4×4×4` block quart cells + a 1-cell neighbor border halo so adjacent chunks compute identical weights along shared edges).
+  - **Uploaded once on chunk load:** Because biomes do not change when blocks are placed or broken, block edits/remeshes **never** rewrite the biome grid, one shared `216 B` `biomeId` grid serves all `tint_method` channels (grass, leaves, ponds) without per-channel RGB grid duplication, and Resource Pack swaps only update `biomeColorTable` (zero chunk re-meshing).
+- **Vertex shader trilinear interpolation (`isGrid == 1 && tint_method != 0`):**
+  - Map chunk-local vertex position `(vx, vy, vz)` (`0..16`) to grid space `g = v * 0.25 + 0.5` (`0.5 .. 4.5` across `0..5`), `i = floor(g)`, `f = fract(g)`.
+  - Read the 8 surrounding cell `biomeId`s (or 4 in 2D XZ when Y-invariant), resolve `biomeColorTable[biomeId][tint_method]` for each, and trilinearly `mix()` them.
+  - Because `isGrid` is uniform per chunk (zero warp divergence), the `216 B` grid + small `biomeColorTable` stay 100% L1-cache resident, and each quad's 4 vertices evaluate independently, this produces smooth **4-corner per-quad biome blending** while keeping `QuadStruct` at **16 B (`vec4<u32>`)**.
 
 **Jitter hash source [PROPOSED]:** hash integer world block coordinates `chunk.xyz * 16 + local xyz` (from the chunk record), not coordinates recovered from the float model matrix, so the hash stays exact and deterministic.
 
@@ -256,7 +267,7 @@ Bedrock's `minecraft:transformation` (settable per permutation) has three parts.
 ### 3.1 Passes
 
 - **Cutout (opaque pass):** `MeshBasicNodeMaterial({ transparent: false, side: FrontSide })`; foliage, leaves, doors use alpha discard. **[IMPL]**
-- **Translucent (water, ice, stained glass):** secondary pass, depth write off, sorted or OIT. Requires its own slab allocator (`BlockAllocator`) and quad buffer/range separate from the opaque pass, with its own draw submission (or instanced page call). **[PLANNED]**
+- **Translucent (water, ice, stained glass):** secondary pass, depth write off, sorted or OIT. Requires its own slab allocator (`BlockAllocator`) and quad buffer/range separate from the opaque pass, with its own draw submission (classic per-chunk sorted index draws, WBOIT, or small `16`/`32`-quad instanced pages + per-chunk GPU bitonic sort — see 2.4, needs closer analysis). **[PLANNED]**
 
 ### 3.2 Draw submission and culling
 
@@ -285,27 +296,24 @@ Bedrock's `minecraft:transformation` (settable per permutation) has three parts.
 
 1:1 voxel-to-quad, no decimation. Distance is managed by cylindrical chunk load radius; unloaded chunks release their quad blocks to `ChunkRenderRegistry`. LOD meshing is **[TODO]**.
 
-### 3.6 Per-vertex AO, light and the diagonal flip **[PROPOSED]**
+### 3.6 Per-vertex AO, smooth light, and shader diagonal flip **[PROPOSED — Decided]**
 
-A quad is drawn as two triangles split along the corner 0-2 diagonal. The rasterizer interpolates linearly *per triangle* (barycentric), not bilinearly across the quad. If the four corner values are not coplanar (`ao0 + ao2 != ao1 + ao3`), the shading depends on which diagonal is used, which produces anisotropic streaks.
+A quad is drawn as two triangles split along the corner 0-2 diagonal. The rasterizer interpolates linearly *per triangle* (barycentric), not bilinearly across the quad. If the four corner values are not coplanar (`ao0 + ao2 != ao1 + ao3` or uneven corner light), the shading depends on which diagonal is used, which produces anisotropic streaks.
 
 - ~~**CPU:** if `ao0 + ao2 > ao1 + ao3`, set `ao_flip = 1`. **Shader:** AO and light read `corner = (vertexIndexInQuad + ao_flip) & 3`; positions and UVs keep their own indexing.~~
 - **Bug in the above:** the index buffer fixes the diagonal at vertex 0-2. Shifting only the AO/light lookup rotates the pattern by 90° on the face and leaves the diagonal where it was. A real flip must shift position, AO, light and UV together: `c = (v + flip) & 3`, UV corner `(c + uv_rotation) & 3`. The cyclic shift keeps the winding order.
-- **The `ao_flip` bit is redundant:** every vertex invocation already loads Words 2 and 3 (all four corners), so the shader can compute `flip` itself.
-- **[TODO: decide]** Replacement options:
-  - (a) **Shader-computed flip:** pick the diagonal from the combined per-corner brightness (`aoFactor * light`), apply the shift above. Minimal cost; reduces but does not remove the anisotropy.
-  - (b) **Fragment bilinear:** the vertex shader outputs the 4 corner brightness values as a **flat** varying plus a quad-local `(s, t)` in 0..1 as an interpolated varying; the fragment shader does `mix(mix(b0, b1, s), mix(b3, b2, s), t)`. Exact bilinear result, independent of triangulation; no flip and no bit. Cost: a few fragment ALU ops and 6 varying floats. **[TODO: verify]** flat-varying support in TSL.
-- Vertex color: `vColor = biomeTint * faceDimming * mix(1, aoCurve[corner_ao], ao_strength) * cornerLight`.
+- **Chosen approach — Shader-computed diagonal flip (0 bits):** Every vertex invocation already loads Words 2 and 3 (all four corners' `corner_ao` and `6 b + 6 b` light). The vertex shader computes `flip` directly from the combined per-corner brightness (`aoFactor * light`) — `flip = (b0 + b2 > b1 + b3) ? 1 : 0` (or `b0 + b2 < b1 + b3` to match the brighter diagonal) — and applies the cyclic shift `(v + flip) & 3` across position, UV, AO, and corner light. Fragment bilinear mixing is explicitly rejected to keep the fragment shader minimal and avoid passing 6 extra varying floats.
+- Vertex color: `vColor = biomeTint * faceDimming * mix(1, aoCurve[corner_ao], ao_strength) * lightmap(block_light * 0.25, sky_light * 0.25)`.
 
 ### 3.7 Light updates **[PLANNED: GPU relight]**
 
-Corner light is baked into Word 2, so any light change requires touching the affected quads (a torch can affect up to 8 chunks). Minecraft (Java and Bedrock) bakes per-vertex light at mesh time and rebuilds affected sections off-thread; day/night and flicker go through a lightmap lookup, so they need no rebuild.
+Corner light is baked into Words 2 & 3 (`6 b + 6 b` per corner), so any light change requires touching the affected quads (a torch can affect up to 8 chunks). Minecraft (Java and Bedrock) bakes per-vertex light at mesh time and rebuilds affected sections off-thread; day/night and flicker go through a lightmap lookup, so they need no rebuild.
 
 **Chosen direction: GPU relight via compute shader.**
 
-- On a light change, upload the affected chunk's voxel light + opacity (16³ + 1-voxel border = 18³, ~6 KB) and dispatch a TSL compute pass over the chunk's `[quadOffset, quadOffset + quadCount)` range that rewrites Word 2 in place in VRAM.
-- **Why:** zero per-frame shader cost (Word 2 stays baked), no remesh / face culling, and once Three.js's `StorageBufferAttribute` CPU mirror is bypassed for `quadBuffer` (custom `GPUBuffer` + `queue.writeBuffer`), meshed quads do not need to stay in RAM at all (saves ≥32 MB).
-- **Single-source-of-truth option:** run the same compute pass on initial mesh upload (CPU mesher leaves Word 2 zeroed), so the smooth-light + corner-opacity rule exists only in the compute shader, not duplicated on CPU and GPU.
+- On a light change, upload the affected chunk's voxel light + opacity (16³ + 1-voxel border = 18³, ~6 KB) and dispatch a TSL compute pass over the chunk's `[quadOffset, quadOffset + quadCount)` range that recomputes the 4-voxel smooth corner sums (`0..60`) and rewrites bits `0..23` of Word 2 (corners 0–1) and Word 3 (corners 2–3) in-place in VRAM, preserving `corner_ao` (`Word 2 bits 24..31`) and `random_offset_id` (`Word 3 bits 24..31`) via `& 0xFF000000`.
+- **Why:** zero per-frame shader cost (Words 2 & 3 stay baked), no remesh / face culling, and once Three.js's `StorageBufferAttribute` CPU mirror is bypassed for `quadBuffer` (custom `GPUBuffer` + `queue.writeBuffer`), meshed quads do not need to stay in RAM at all (saves ≥32 MB).
+- **Single-source-of-truth option:** run the same compute pass on initial mesh upload (CPU mesher leaves lighting bits `0..23` in Words 2 & 3 zeroed), so the smooth-light + corner-opacity rule exists only in the compute shader, not duplicated on CPU and GPU.
 - **Moving lights** (held torch, entities): a small uniform array of dynamic point lights, evaluated per vertex as `max(baked, falloff(dist))`, without occlusion (as shader packs do). No dispatch needed.
 - **Lightmap [PROPOSED]:** `(block, sky)` -> color through a 16 x 16 LUT updated per frame (day/night, flicker, gamma) instead of a plain multiply.
 - **CPU mirror of quads [IMPL, to remove]:** `ChunkManager.quadBuffer` is currently a `Three.StorageBufferAttribute` over a 32 MB `Uint32Array`, which holds all quads in RAM. Replacing it with direct `queue.writeBuffer` staging lets worker buffers be freed immediately after upload.
@@ -355,6 +363,33 @@ Mitigation options (none decided):
 ### 4.4 Tile coordinate invariant
 
 `localUv_px = modelUv * ((tileSize << 4) / modelTextureSize)`, `UV_px = tileSlot * 16 + (8, 8) + localUv_px`, `UV_norm = UV_px / ATLAS_DIMENSIONS`.
+
+### 4.5 Animation Atlas Footprint, GPU Compression & Streaming Considerations **[DEFERRED — Future Optimization]**
+
+> **Current Decision:** Keep the existing atlas packing order and in-atlas flipbook layout for now to stay focused on the `ResourceRegistry` refactor. The measurements and tradeoffs below are recorded for future high-res (128–512 px) and compression work.
+
+#### 1. Measured Vanilla Flipbook Footprint
+Measured against `.cache/bedrock-samples/resource_pack/textures/flipbook_textures.json` (**83** flipbook entries, **1,124+** frames; **2,555** total block texture files in `textures/blocks/`):
+- Because each frame is padded independently with an 8 px border, a 16×16 frame occupies **32×32 px (4 slots, 75% padding)** and a 32×32 flowing liquid frame occupies **48×48 px (9 slots)**.
+- The 72 PNG flipbooks alone consume **6,016 / 16,384 slots (36.7%)** of a 2048² layer (~40–45% including the remaining 11 entries).
+- **High-res impact (512 px, 528×528 padded, 49 tiles per 4096² layer):**
+  - ~1,500 static tiles ≈ **31 layers** (~2.0 GB RGBA8 / ~2.7 GB with mips; **~500 MB / ~670 MB with 4:1 BC7/ASTC 4×4**).
+  - Adding ~1,124 flipbook frames (~2,624 total tiles) pushes a 512 px pack to **~54 layers** (~4.6 GB RGBA8 / ~1.16 GB BC7 with mips) and **108 layers** with `useMers = true` (exceeding the 6-bit 64-layer `atlas_w` cap).
+  - *Note:* GPU compression shrinks **VRAM and sampling bandwidth by 4×** (8 bpp vs 32 bpp), but does **not** reduce pixel slot count or layer count.
+
+#### 2. Orientation & Cross-Layer Constraints
+- Packing flipbook frames **horizontally** (`effective_u = atlas_u_px + frameIndex * frameSpan`) reduces row height dramatically for row-first packers (e.g., 32×16 px frames = `64 × 2` slots instead of `2 × 64` slots).
+- High-res long strips (e.g., 32 × 128 px frames = `288` slots) exceed a single 128-slot (2048 px) layer axis in either direction and would require 2D block wrapping (`col = frame % cols`, `row = frame / cols`) or 1-slot streaming to avoid multi-layer shader math.
+- Entries in `flipbook_textures.json` that phase-shift/reuse identical strips (e.g. `bubble_column_outer_a..d`, `fire_0`) can be deduplicated by underlying strip texture.
+
+#### 3. In-Atlas Strips vs. 1-Slot Streaming (Minecraft Approach) vs. BC7 Compression
+| Strategy | Atlas Space | `blend_frames` | BC7 / ASTC / ETC2 Compatible? | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **All frames in terrain atlas** *(current plan)* | ~40–45% of a 2048² layer (16 px) | Native in fragment shader | **Yes (100%)** — 8 px padding is `4×4`-block aligned; BC7 cuts VRAM 4× (~1.6 MB for vanilla flipbooks) | Simplest; zero per-tick updates; high-res strips can hit layer width/count caps. |
+| **1 atlas slot + GPU compute/render blit** *(from unpadded GPU flipbook buffer)* | ~2% of a layer (83 slots) | Native in compute/blit pass (`mix(A, B, t)`) | **No** — WebGPU forbids `STORAGE_BINDING` and `RENDER_ATTACHMENT` on compressed formats (and all layers in one `texture_2d_array` must share one format). Also `rgba8unorm-srgb` forbids `STORAGE_BINDING` (use `rgba8unorm` + sRGB view or `RENDER_ATTACHMENT`). | Eliminates 4× per-frame padding + shader flipbook math + cross-layer strips; incompatible with single-array BC7. |
+| **1 atlas slot + `copyTextureToTexture`** *(Minecraft Java/Bedrock approach)* | ~2% of a layer (83 slots) | Discrete frames only (no live blend on compressed formats) | **Yes** (copying pre-compressed `4×4`-aligned blocks + mips 0..3 from a BC7 staging texture) | Zero shader animation math, frees 17 bits in `TextureStruct`, keeps 512 px packs at ~31 layers; requires updating all 4 mip levels on tick (20 Hz). |
+
+*(Pre-stitched per-pack images in `PackIDB`—1 tight `W × H` slot-aligned image per pack uploaded via 1 `queue.writeTexture` and rebased by `(atlas_u += x, atlas_v += y, atlas_w += layer)`—should also be evaluated alongside per-tile blobs when implementing `PackIDB`.)*
 
 ---
 
@@ -530,7 +565,7 @@ Entities (mobs, players, dropped items) and animated Block Entities (chests, sig
 - **Meshing schedule:** `ChunkManager.meshChunks(budget)` with a per-frame budget. Mesher is synchronous on typed arrays and designed for Transferable offload.
 - **Workers:** asset parsing and atlas stitching run in Web Workers (`workerEntryPoint.ts`).
 - **Mesher and orientation:** the shader does not know what "UV-lock" is; the mesher resolves it from the world face (via `placementFaceMap`) and `placement` into `uv_rotation`. The same map drives directional culling and light/AO sampling (2.8).
-- **Lighting:** 4 b block + 4 b sky per corner (Word 2); BFS flood fill; boundary queries via `completeWithNeighbours()`; updated in-place on GPU via compute relight pass (3.7).
+- **Lighting:** `6 b` block + `6 b` sky per corner (`0..60`, `0.25`-step smooth light across Words 2 & 3); BFS flood fill; boundary queries via `completeWithNeighbours()`; updated in-place on GPU via compute relight pass preserving `corner_ao` & `random_offset_id` (3.7).
 
 #### 6.2.1 Why Not a Full GPU Compute Mesher (Evaluated & Deferred)
 Moving the bitwise chunk mesher to a `@workgroup_size(16, 16, 1)` WGSL compute shader (paired with a GPU page free-list and a single `drawIndexedIndirect` Instanced Quad Pages call) was evaluated and deferred in favor of CPU Web Worker meshing:
@@ -582,14 +617,16 @@ Moving the bitwise chunk mesher to a `@workgroup_size(16, 16, 1)` WGSL compute s
 | `uv_rotation` (2 b) replaces `uv_transformation` | UV-lock and random rotation are easier on the CPU; shader stays branchless. |
 | Animation frame stride derived from tile height | No extra field; frames padded independently. |
 | `tile_width` / `tile_height` in 16 px units (6 b each) on `TextureStruct` | Matches the 16 px slot grid; supports non-power-of-two multiples of 16 px (e.g. 48 px) up to 1008 px while saving 8 bits in `TextureStruct` (2.3). |
-| `ambient_occlusion` (8 b) moved from `QuadStruct` to `TextureStruct` | Material-level float property mapped to 8 bits (byte-aligned in Word 1); avoids per-quad copying in the mesher and frees 8 bits in `QuadStruct` Word 3. Custom `ambient_occlusion != 1.0` uses a dedicated slot in the pack's slice that copies the winning `TextureStruct` and stamps AO in-place during `bindToRp()` (2.3, 5.6). |
+| `ambient_occlusion` (8 b) moved from `QuadStruct` to `TextureStruct` | Material-level float property (`0..10`) mapped to 8 bits (byte-aligned in `TextureStruct` Word 1); frees 8 bits in `QuadStruct` Word 3 to fit `6 b + 6 b` smooth corner light (`48 b`) + `corner_ao` (`8 b`) + `random_offset_id` (`8 b`). Custom `ambient_occlusion != 1.0` allocates a world-scoped derived `TextureStruct` slot via `WorldRegistryContext` (2.1, 2.3). |
+| `6 b + 6 b` smooth corner light in `QuadStruct` Words 2 & 3 | Stores exact `0.25`-step neighbor-averaged block & sky light (`0..60`) per corner in vertex data, eliminating fragment-shader bilinear mixing; shader diagonal flip `(v + flip) & 3` resolves anisotropy with 0 bits (2.1, 3.6). |
+| Chunk `isGrid` flag + `6×6×6` `u8 biomeId` grid + pre-resolved `biomeColorTable` | Evaluates colormaps + `*.client_biome.json` once on load (discarding PNGs); ~85% single-biome chunks pay 0 grid bytes (`isGrid = 0`), ~15% border chunks upload one `216 B` `biomeId` grid once on load and trilinearly interpolate in the vertex shader — giving 4-corner smooth biome blending while keeping `QuadStruct` at `16 B` (2.4). |
 | Greedy meshing omitted | Preserves 16 B `QuadStruct` and smooth per-corner AO/lighting; 1D bitwise slicing is ~0.1 ms/chunk (3.3). |
 | `Face` enum is canonical face order (`CubeStruct.uvs[normal]` direct indexing) | Same `Face` order on CPU and GPU; no remap lookup table (2.2, 2.6). |
 | MERS at `atlas_w + 1` | One descriptor serves both color and MERS; pairs color/MERS layers (4.1). |
 | `placement` (`0..23`) is a shared CPU/GPU contract; mesher is orientation-aware | Directional culling rules, light/AO sampling, and UV-lock all need the world face via `placementFaceMap`. Scale/translation bake in-place into pre-allocated `CubeStruct` slots (or overflow to a top pack chain link only if a child pack increases model cube count) (2.8, 5.6). |
 | No automatic flush-face culling for transformed geometry | Pack author expresses it through culling rules; engine stores only `placement` (2.8). |
 | Separate slab allocator for translucent pass | Translucent quads cannot interleave with opaque quads; uses its own `BlockAllocator` and draw call (3.1). |
-| GPU compute relight pass for lighting updates | Rewrites `QuadStruct` Word 2 in-place in VRAM on light changes; avoids remeshing and allows dropping the 32 MB CPU `quadBuffer` mirror (3.7). |
+| GPU compute relight pass for lighting updates | Rewrites `QuadStruct` Words 2 & 3 lighting bits (`0..23`) in-place in VRAM on light changes (preserving `corner_ao` and `random_offset_id`); avoids remeshing and allows dropping the 32 MB CPU `quadBuffer` mirror (3.7). |
 | Pack stack changes always remesh; no GPU override table | `texture_id` indirection is strictly for atlas-internal relocation; pack changes patch volatile foreign keys via `bindToRp()` and remesh (5.1, 5.6). |
 | Single-buffer `AtlasTileRegistry` (`tile.length === 1` vs `2N`) + parse-time `textures: [...]` flattening | Registering `textures: [...]` array elements by basename eliminates `variantId`, `variationStorage`, negative Int16 sign-extension, and `AtlasTileDelta` (5.3). |
 | Resident pack slices + volatile foreign-key in-place mutation via IndexedDB Relocation Table | Avoids Minecraft's multi-second VFS atlas re-stitching on pack toggle/reorder and enables per-pack binary IndexedDB caching. Patching `texture_id`, `tile_id`, `modelId`, and `cullingId` in-place via `(localOffset, symbol)[]` keeps `BlockPermutation` 100% non-volatile and RAM string-free (5.6, 5.8). |
@@ -599,13 +636,12 @@ Moving the bitwise chunk mesher to a `@workgroup_size(16, 16, 1)` WGSL compute s
 ## 10. Open Questions and TODOs
 
 - [ ] **Code fix:** Rename `a_framae_cnt` -> `a_frame_cnt` in `texture.ts` and `textureMapper.ts`.
-- [ ] **Code fix:** Update `QuadStruct` (`uv_rotation`, remove `ambient_occlusion`) and `TextureStruct` (`tile_width`, `tile_height`, 8-bit `ambient_occlusion`) in `packing_schemas/` (2.1, 2.3).
+- [ ] **Code fix:** Update `QuadStruct` (`uv_rotation`, `6 b + 6 b` smooth corner light across Word 2 & Word 3, remove `ambient_occlusion`) and `TextureStruct` (`tile_width`, `tile_height`, 8-bit `ambient_occlusion`) in `packing_schemas/` (2.1, 2.3).
 - [ ] **Code fix:** Add `x + width <= this.occupancy.x && y + height <= this.occupancy.y` bounds check to `AtlasBuilder.fits()` (4.1).
 - [ ] **Code fix:** Simplify `AtlasTileRegistry` to a single `VariableBufferStorageUnit<Uint16Array>` and flatten `textures: [...]` arrays by basename in `TextureMapper` (5.3).
 - [ ] **Arch impl:** Implement binary `ComponentRegistries`, `BlockPermutation` static header (`0..5`) + sparse tail (`6+`), and IndexedDB Relocation Table patching in `bindToRp()` (5.6, 5.8).
 - [ ] **Preprocessor:** Integrate `PrismarineJS/minecraft-data` (`blocks.json` + `blockCollisionShapes.json`) into `scripts/preprocess-rp.mjs` to replace regex archetypes (5.7).
 - [ ] **Verify:** `ChunkDataStruct` 16 B stride in WGSL (add explicit 4th `u32` field) and benchmark Instanced Quad Pages vs. 1-draw-per-chunk (2.4).
 - [ ] **Decide:** Scaled/signed UV encoding (`uv_step` global vs. per-cube in `CubeStruct` byte 43) (2.2) and mirrored model bit in `placement` (2.8).
-- [ ] **Decide:** Biome tint blending strategy (none / shader bilinear / CPU pre-resolved) (2.4) and diagonal AO fix (shader-side flip vs. fragment bilinear) (3.6).
 - [ ] **Future features:** Translucent pass sorting/OIT (3.1), GPU compute relight pass (3.7), physical `DataArrayTexture` reallocation on growth (5.2), Entity `CubeStruct` + bone matrix pass (6.1), LOD meshing (3.5).
 
