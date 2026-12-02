@@ -58,10 +58,13 @@ export class RegistryCatalog {
         return this.descriptorsById.filter(d => d.scope === scope);
     }
 
-    public createRegistryInstance<E = any, M = void>(descriptor: RegistryDescriptor<E, M>): Registry<E, M> {
+    public createRegistryInstance<E = any, M = void>(
+        descriptor: RegistryDescriptor<E, M>,
+        runInit: boolean = true
+    ): Registry<E, M> {
         return descriptor.createRegistry
-            ? descriptor.createRegistry(descriptor)
-            : new Registry<E, M>(descriptor);
+            ? descriptor.createRegistry(descriptor, runInit)
+            : new Registry<E, M>(descriptor, runInit);
     }
 
     /**

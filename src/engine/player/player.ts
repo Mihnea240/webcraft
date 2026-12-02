@@ -48,8 +48,8 @@ export class Player {
 	public setWorld(world: World | null) {
 		this.world = world;
 		if (world) {
-			this.camera.position.set(0, 0, 0);
-			this.camera.lookAt(new THREE.Vector3(0, 0, -1));
+			this.camera.position.set(20, 20, 20);
+			this.camera.lookAt(new THREE.Vector3(10, 7, 10));
 		}
 	}
 

@@ -114,7 +114,7 @@ export function registerCoreComponentParsers(
         },
     });
 
-    // perm[2]: minecraft:transformation -> 1-byte TypedArrayStorageUnit (deduplicated 0..23)
+    // perm[2]: minecraft:transformation -> 1-byte TypedArrayStorageUnit (deduplicated 0..23; returns 1-based local ID)
     registry.register({
         componentSlotId: StaticComponentSlot.TRANSFORMATION,
         aliases: ["minecraft:transformation", "transformation"],
@@ -124,14 +124,14 @@ export function registerCoreComponentParsers(
             if (placement === 0) return 0;
             const key = String(placement);
             const existing = pack.keyMaps.get(CORE_REGISTRIES.TRANSFORMATION_COMPONENT)?.get(key);
-            if (existing !== undefined) return existing;
+            if (existing !== undefined) return existing + 1;
             const id = pack.getRegistry(CORE_REGISTRIES.TRANSFORMATION_COMPONENT).alloc({ placement });
             pack.mapKey(CORE_REGISTRIES.TRANSFORMATION_COMPONENT, key, id);
-            return id;
+            return id + 1;
         },
     });
 
-    // perm[3]: minecraft:light_emission + minecraft:light_dampening -> 1-byte LightComponentStruct (deduplicated)
+    // perm[3]: minecraft:light_emission + minecraft:light_dampening -> 1-byte LightComponentStruct (deduplicated; returns 1-based local ID)
     registry.register({
         componentSlotId: StaticComponentSlot.LIGHT,
         aliases: [
@@ -148,21 +148,21 @@ export function registerCoreComponentParsers(
             if (emission === 0 && dampening === 15) return 0;
             const key = `${emission}:${dampening}`;
             const existing = pack.keyMaps.get(CORE_REGISTRIES.LIGHT_COMPONENT)?.get(key);
-            if (existing !== undefined) return existing;
+            if (existing !== undefined) return existing + 1;
             const id = pack.getRegistry(CORE_REGISTRIES.LIGHT_COMPONENT).alloc({ emission, dampening });
             pack.mapKey(CORE_REGISTRIES.LIGHT_COMPONENT, key, id);
-            return id;
+            return id + 1;
         },
     });
 
-    // perm[4]: minecraft:collision_box -> VariableBufferStorageUnit (1..N AABBs)
+    // perm[4]: minecraft:collision_box -> VariableBufferStorageUnit (1..N AABBs; returns 1-based local offset)
     registry.register({
         componentSlotId: StaticComponentSlot.COLLISION_BOX,
         aliases: ["minecraft:collision_box", "collision_box"],
         parse(json: any, pack: PackBuilder): number {
             const reg = pack.getRegistry(CORE_REGISTRIES.COLLISION_BOX_COMPONENT);
             if (json === false) {
-                return reg.storage.add([] as any);
+                return reg.storage.add([] as any) + 1;
             }
             if (json === true || !json || typeof json !== "object") {
                 return 0; // implicit default full 16^3 AABB
@@ -178,25 +178,25 @@ export function registerCoreComponentParsers(
                 Math.round(box.max_y * 16) & 0xFFFF,
                 Math.round(box.max_z * 16) & 0xFFFF,
             ];
-            return reg.storage.add(words as any);
+            return reg.storage.add(words as any) + 1;
         },
     });
 
-    // perm[5]: minecraft:selection_box -> BufferStorageUnit (12-byte AABBStruct)
+    // perm[5]: minecraft:selection_box -> BufferStorageUnit (12-byte AABBStruct; returns 1-based local ID)
     registry.register({
         componentSlotId: StaticComponentSlot.SELECTION_BOX,
         aliases: ["minecraft:selection_box", "selection_box"],
         parse(json: any, pack: PackBuilder): number {
             const reg = pack.getRegistry(CORE_REGISTRIES.SELECTION_BOX_COMPONENT);
             if (json === false) {
-                return reg.alloc({ min_x: 0, min_y: 0, min_z: 0, max_x: 0, max_y: 0, max_z: 0 });
+                return reg.alloc({ min_x: 0, min_y: 0, min_z: 0, max_x: 0, max_y: 0, max_z: 0 }) + 1;
             }
             if (json === true || !json || typeof json !== "object") {
                 return 0; // implicit default full 16^3 AABB
             }
             const origin: [number, number, number] = Array.isArray(json.origin) ? json.origin : [-8, 0, -8];
             const size: [number, number, number] = Array.isArray(json.size) ? json.size : [16, 16, 16];
-            return reg.alloc(bedrockBoxToMinMax(origin, size));
+            return reg.alloc(bedrockBoxToMinMax(origin, size)) + 1;
         },
     });
 

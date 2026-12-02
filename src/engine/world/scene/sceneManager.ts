@@ -2,7 +2,6 @@ import { PlayerRegistry } from "@engine/player/playerRegistry";
 import { GPUResourceManager } from "@engine/render/resources/gpuResourceManager";
 import Stats from "three/addons/libs/stats.module.js";
 import * as THREE from "three/webgpu";
-import { SelectionBoxComponent } from "../../block/components/selectionBox";
 import { RaycastHit } from "../dda";
 import { SelectionMesh } from "./selectionMesh";
 

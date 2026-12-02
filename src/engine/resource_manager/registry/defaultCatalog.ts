@@ -1,5 +1,6 @@
 import { BinaryBlockPermutation, STATIC_COMPONENT_COUNT, StaticComponentSlot } from "@engine/block/ecs";
 import { BlockModel } from "../rp_registries/blockModelRegistry";
+import type { CullingRule } from "../rp_registries/cullingRegistry";
 import * as Constants from "../constants";
 import {
     AABBStruct,
@@ -71,7 +72,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         scope: "context",
         storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new BufferStorageUnit(
             TextureStruct,
             Constants.INITIAL_TEXTURE_DESCRIPTOR_BUFFER_SIZE / TextureStruct.stride,
@@ -85,7 +86,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         scope: "context",
         storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new BufferStorageUnit(CubeStruct, 4096, true),
         createAllocator: () => new SlabAllocator(65536),
     });
@@ -95,9 +96,8 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         scope: "context",
         storageKind: "array",
         remeshScope: "chunk_mesh",
-        reserveDefaultZero: true,
-        createDefaultZero: () => new BlockModel(),
-        createStorage: () => new ArrayStorageUnit(1024, false),
+        onInit: (r) => { r.alloc(new BlockModel()); },
+        createStorage: () => new ArrayStorageUnit<BlockModel>(1024, false),
         createAllocator: () => new FreeSlotAllocator(65536),
     });
 
@@ -115,7 +115,9 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         scope: "context",
         storageKind: "array",
         remeshScope: "chunk_mesh",
-        createStorage: () => new ArrayStorageUnit(1024, true),
+        // Built-in slots: 0 = NONE, 1 = FULL_OPAQUE, 2 = FULL_LAYER
+        onInit: (r) => { r.alloc([]); r.alloc([]); r.alloc([]); },
+        createStorage: () => new ArrayStorageUnit<CullingRule[], string[]>(1024, true),
         createAllocator: () => new FreeSlotAllocator(65536),
     });
 
@@ -124,7 +126,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         scope: "context",
         storageKind: "array",
         remeshScope: "block_palette",
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new ArrayStorageUnit(1024, false),
         createAllocator: () => new FreeSlotAllocator(65536),
     });
@@ -136,7 +138,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
         componentSlotId: StaticComponentSlot.TRANSFORMATION,
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new TypedArrayStorageUnit(Uint8Array, 64, false, TransformationComponentStruct),
         createAllocator: () => new FreeSlotAllocator(65536),
     });
@@ -147,7 +149,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
         componentSlotId: StaticComponentSlot.LIGHT,
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new TypedArrayStorageUnit(Uint8Array, 256, false, LightComponentStruct),
         createAllocator: () => new FreeSlotAllocator(256),
     });
@@ -158,7 +160,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         storageKind: "variable_buffer",
         remeshScope: "none",
         componentSlotId: StaticComponentSlot.COLLISION_BOX,
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new VariableBufferStorageUnit(Uint16Array, 2048, false),
         createAllocator: () => new SlabAllocator(65536),
     });
@@ -169,7 +171,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         storageKind: "fixed_buffer",
         remeshScope: "none",
         componentSlotId: StaticComponentSlot.SELECTION_BOX,
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new BufferStorageUnit(AABBStruct, 512, false),
         createAllocator: () => new FreeSlotAllocator(65536),
     });
@@ -180,7 +182,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
         componentSlotId: 6,
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new BufferStorageUnit(RandomOffsetStruct, 256, false),
         createAllocator: () => new FreeSlotAllocator(256),
     });
@@ -191,7 +193,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         storageKind: "variable_buffer",
         remeshScope: "none",
         componentSlotId: 7,
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new VariableBufferStorageUnit(Uint16Array, 2048, false),
         createAllocator: () => new SlabAllocator(65536),
     });
@@ -219,14 +221,15 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         ],
         remeshScope: "chunk_mesh",
         componentSlotId: StaticComponentSlot.GEOMETRY,
-        reserveDefaultZero: true,
-        createDefaultZero: () => ({
-            model_id: 0,
-            culling_id: 0,
-            culling_layer: 0,
-            uv_lock_mask: 0,
-            bone_visibility_mask: 0xFFFF,
-        }),
+        onInit: (r) => {
+            r.alloc({
+                model_id: 0,
+                culling_id: 0,
+                culling_layer: 0,
+                uv_lock_mask: 0,
+                bone_visibility_mask: 0xFFFF,
+            });
+        },
         createStorage: () => new BufferStorageUnit(GeometryComponentStruct, 1024, false),
         createAllocator: () => new FreeSlotAllocator(65536),
         resolve: resolveGeometryComponents,
@@ -242,7 +245,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         ],
         remeshScope: "chunk_mesh",
         componentSlotId: StaticComponentSlot.MATERIAL_INSTANCES,
-        reserveDefaultZero: true,
+        onInit: (r) => { r.alloc(); },
         createStorage: () => new VariableBufferStorageUnit(Uint16Array, 4096, false),
         createAllocator: () => new SlabAllocator(65536),
     });
@@ -257,9 +260,8 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
             CORE_REGISTRIES.MATERIAL_INSTANCES_COMPONENT,
         ],
         remeshScope: "block_palette",
-        reserveDefaultZero: true,
-        createDefaultZero: () => new BinaryBlockPermutation(STATIC_COMPONENT_COUNT),
-        createStorage: () => new ArrayStorageUnit(4096, false),
+        onInit: (r) => { r.alloc(new BinaryBlockPermutation(STATIC_COMPONENT_COUNT)); },
+        createStorage: () => new ArrayStorageUnit<BinaryBlockPermutation>(4096, false),
         createAllocator: () => new FreeSlotAllocator(65536),
         resolve: resolveWorldPermutations,
     });

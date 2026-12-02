@@ -60,9 +60,8 @@ export class WebcraftPack extends HTMLElement {
         console.log(`[WebcraftPack] Loading resource pack: ${cleanUrl}`);
         const loaded = await this.assetContext.loadPack(cleanUrl);
         this.packStack.push({
+            packId: loaded.packId,
             url: cleanUrl,
-            packId: loaded.handle.packId,
-            handle: loaded.handle,
             enabled: true,
         });
 

@@ -4,6 +4,7 @@ import type { GeometryTemplate, MaterialInstancesTemplate } from "../parsers/com
 import type { ParsedBlockTypeDef } from "../parsers/ecsBlockMapper";
 import type { TileDef } from "../parsers/textureMapper";
 import type { BlockModel } from "../rp_registries/blockModelRegistry";
+import { CullingMode } from "../rp_registries/cullingRegistry";
 import type { CubeGeometryMetadata } from "../rp_registries/cubeGeometryRegistry";
 import type { VariableBufferStorageUnit } from "../storage";
 import type { WorldRegistryContext } from "../worldRegistryContext";
@@ -93,6 +94,13 @@ export function resolveAtlasTiles(worldCtx: WorldRegistryContext, packs: readonl
     }
 }
 
+const BUILTIN_CULLING_MODES: Record<string, CullingMode> = {
+    "none": CullingMode.NONE,
+    "geometry.full_block": CullingMode.FULL_OPAQUE,
+    "minecraft:geometry.full_block": CullingMode.FULL_OPAQUE,
+    "full_layer": CullingMode.FULL_LAYER,
+};
+
 /**
  * Bucket 2 resolver for `minecraft:geometry`: resolves `GeometryTemplate`s into 8-byte `GeometryComponentStruct`.
  */
@@ -104,6 +112,8 @@ export function resolveGeometryComponents(worldCtx: WorldRegistryContext, packs:
     const geoReg = worldCtx.getRegistry(geoRegId)!;
     const keyMap = worldCtx.getKeyMap(geoRegId)!;
 
+    const cullingLayerIds = new Map<string, number>([["default", 0]]);
+
     for (const pack of packs) {
         const list = pack.templates.get(geoRegId) as GeometryTemplate[] | undefined;
         if (!list) continue;
@@ -112,7 +122,9 @@ export function resolveGeometryComponents(worldCtx: WorldRegistryContext, packs:
             const tpl = list[i];
             const modelId = worldCtx.resolveBucket1(modelRegId, tpl.identifier) ?? 0;
             const cullingKey = tpl.cullingRule || tpl.identifier;
-            const cullingId = worldCtx.resolveBucket1(cullingRegId, cullingKey) ?? 0;
+            const cullingId = worldCtx.resolveBucket1(cullingRegId, cullingKey)
+                ?? BUILTIN_CULLING_MODES[cullingKey]
+                ?? CullingMode.NONE;
 
             let boneVisMask = 0xFFFF;
             const model = worldCtx.assetContext.getRegistry<BlockModel>(modelRegId)?.storage.get(modelId);
@@ -128,7 +140,11 @@ export function resolveGeometryComponents(worldCtx: WorldRegistryContext, packs:
             }
 
             const uvLockMask = tpl.uvLock === true ? 0b111111 : 0;
-            const cullingLayer = tpl.cullingLayer === "default" ? 0 : 1;
+            let cullingLayer = cullingLayerIds.get(tpl.cullingLayer);
+            if (cullingLayer === undefined) {
+                cullingLayer = cullingLayerIds.size;
+                cullingLayerIds.set(tpl.cullingLayer, cullingLayer);
+            }
 
             const id = geoReg.alloc({
                 model_id: modelId,
@@ -139,7 +155,7 @@ export function resolveGeometryComponents(worldCtx: WorldRegistryContext, packs:
             });
 
             // Key by provenance `${packId}:${1-based templateIndex}`
-            keyMap.set(`${pack.handle.packId}:${i + 1}`, id);
+            keyMap.set(`${pack.packId}:${i + 1}`, id);
         }
     }
 }
@@ -172,7 +188,7 @@ export function resolveWorldPermutations(worldCtx: WorldRegistryContext, packs: 
     // Collect winning block definitions across active packs (top pack wins)
     const winningBlocks = new Map<string, { pack: LoadedPack; typeId: number; def: ParsedBlockTypeDef }>();
     for (const pack of packs) {
-        const slice = worldCtx.assetContext.getPackSlice(blockTypeRegId, pack.handle.packId);
+        const slice = worldCtx.assetContext.getPackSlice(blockTypeRegId, pack.packId);
         if (!slice) continue;
         for (const [blockId, typeId] of slice.keyToId) {
             const def = blockTypeReg.storage.get(typeId);
@@ -185,7 +201,7 @@ export function resolveWorldPermutations(worldCtx: WorldRegistryContext, packs: 
     for (const [, { pack, typeId, def }] of winningBlocks) {
         // Rehydrate BinaryBlockPermutation from plain `{ slots: Uint16Array }` after worker structured clone
         const perm = new BinaryBlockPermutation(new Uint16Array(def.basePermutation.slots));
-        const packId = pack.handle.packId;
+        const packId = pack.packId;
 
         // 1. Resolve geometry template index -> world geometryId
         const geoTplIdx = perm.geometryId;

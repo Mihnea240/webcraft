@@ -22,7 +22,7 @@ export class PackBuilder {
             if (!desc) {
                 throw new Error(`Registry "${name}" is not registered in RegistryCatalog`);
             }
-            reg = this.catalog.createRegistryInstance(desc);
+            reg = this.catalog.createRegistryInstance(desc, false);
             this.registries.set(name, reg);
             this.keyMaps.set(name, new Map());
         }

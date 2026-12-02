@@ -1,5 +1,5 @@
 import { SlotAllocator } from "../allocators";
-import { StorageUnit } from "../storage";
+import { StorageSlice, StorageUnit } from "../storage";
 import type { Registry } from "./registry";
 
 export type RegistryId = number;
@@ -22,12 +22,8 @@ export type RemeshScope =
     | "particle"
     | "block_palette";
 
-export interface RegistryDelta {
+export interface RegistryDelta extends StorageSlice {
     readonly registryName: RegistryName;
-    readonly count: number;
-    readonly buffer?: ArrayBuffer;
-    readonly items?: unknown[];
-    readonly metadata?: unknown[];
     readonly mappings: [string, number][];
 }
 
@@ -43,13 +39,12 @@ export interface RegistryDescriptorInput<E = any, M = void> {
     readonly dependencies?: readonly RegistryName[];
     readonly remeshScope?: RemeshScope;
     readonly componentSlotId?: number;
-    readonly reserveDefaultZero?: boolean;
-    /** Optional value written to slot 0 when `reserveDefaultZero` is true (guarantees non-null default). */
-    readonly createDefaultZero?: () => Partial<E> | E;
+    /** Optional initialization hook run when creating or resetting a main-thread registry (skipped in workers/PackBuilder). */
+    readonly onInit?: (registry: Registry<E, M>) => void;
 
     createStorage: () => StorageUnit<E, M>;
     createAllocator: () => SlotAllocator;
-    createRegistry?: (descriptor: RegistryDescriptor<E, M>) => Registry<E, M>;
+    createRegistry?: (descriptor: RegistryDescriptor<E, M>, runInit?: boolean) => Registry<E, M>;
     resolve?: (worldCtx: any, packs: readonly any[]) => void;
 }
 

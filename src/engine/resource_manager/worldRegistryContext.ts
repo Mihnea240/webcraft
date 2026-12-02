@@ -44,7 +44,7 @@ export class WorldRegistryContext {
     public get activePackIds(): PackId[] {
         const ids: PackId[] = [];
         for (const slot of this.configuredStack) {
-            if (slot.enabled && slot.packId) {
+            if (slot.enabled) {
                 ids.push(slot.packId);
             }
         }
@@ -54,7 +54,7 @@ export class WorldRegistryContext {
     public get activePacks(): LoadedPack[] {
         const packs: LoadedPack[] = [];
         for (const slot of this.configuredStack) {
-            if (!slot.enabled || !slot.packId) continue;
+            if (!slot.enabled) continue;
             const pack = this.assetContext.loadedPacks.get(slot.packId);
             if (pack) packs.push(pack);
         }
@@ -141,7 +141,7 @@ export class WorldRegistryContext {
                 const pack = this.assetContext.loadedPacks.get(packId);
                 if (pack) {
                     pack.activeWorldRefCount = Math.max(0, pack.activeWorldRefCount - 1);
-                    for (const regId of pack.touchedRegistries) touched.add(regId);
+                    for (const regId of pack.definedRegistries) touched.add(regId);
                 }
             }
         }
@@ -152,7 +152,7 @@ export class WorldRegistryContext {
                 if (pack) {
                     pack.activeWorldRefCount++;
                     pack.lastActiveTimestamp = performance.now();
-                    for (const regId of pack.touchedRegistries) touched.add(regId);
+                    for (const regId of pack.definedRegistries) touched.add(regId);
                 }
             }
         }
@@ -166,7 +166,7 @@ export class WorldRegistryContext {
         if (!slot || slot.enabled === enabled) return [];
 
         slot.enabled = enabled;
-        const pack = slot.packId ? this.assetContext.loadedPacks.get(slot.packId) : undefined;
+        const pack = this.assetContext.loadedPacks.get(slot.packId);
         if (!pack) return [];
 
         if (enabled) {
@@ -176,10 +176,10 @@ export class WorldRegistryContext {
             pack.activeWorldRefCount = Math.max(0, pack.activeWorldRefCount - 1);
         }
 
-        return this.rebuildDirty(pack.touchedRegistries);
+        return this.rebuildDirty(pack.definedRegistries);
     }
 
-    /** Moves a pack slot to `newIndex` and rebuilds registries touched by the moved pack. */
+    /** Moves a pack slot to `newIndex` and rebuilds registries affected by the moved pack. */
     public reorderPack(urlOrPackId: string, newIndex: number): RegistryDescriptor<any, any>[] {
         const oldIndex = this.configuredStack.findIndex(s => s.url === urlOrPackId || s.packId === urlOrPackId);
         if (oldIndex === -1) return [];
@@ -190,10 +190,10 @@ export class WorldRegistryContext {
         const [slot] = this.configuredStack.splice(oldIndex, 1);
         this.configuredStack.splice(clamped, 0, slot);
 
-        const pack = slot.packId ? this.assetContext.loadedPacks.get(slot.packId) : undefined;
+        const pack = this.assetContext.loadedPacks.get(slot.packId);
         if (!slot.enabled || !pack) return [];
 
-        return this.rebuildDirty(pack.touchedRegistries);
+        return this.rebuildDirty(pack.definedRegistries);
     }
 
     /**

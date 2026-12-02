@@ -1,3 +1,12 @@
+export interface StorageSlice<MetaType = unknown> {
+    readonly count: number;
+    readonly buffer?: ArrayBuffer;
+    readonly byteOffset?: number;
+    readonly byteLength?: number;
+    readonly items?: unknown[];
+    readonly metadata?: MetaType[];
+}
+
 export interface StorageUnit<ElementType, MetaType = void> {
     readonly useMetadata: boolean;
 
@@ -34,6 +43,12 @@ export interface StorageUnit<ElementType, MetaType = void> {
 
     /** Resets logical length and metadata without reallocating backing buffers. */
     reset(): void;
+
+    /** Zero-copy view descriptor over `[start, start + count)` for transferring out of a worker. */
+    extractSlice(start: number, count: number): StorageSlice<MetaType>;
+
+    /** Copies `count` elements from `slice` (starting at `srcStart`) into `this` at `destStart`. */
+    copyFromSlice(destStart: number, slice: StorageSlice<MetaType>, srcStart?: number, count?: number): void;
 
     // Simple callback invoked when backing buffer is reallocated
     onResize?: (newBuffer: ArrayBuffer) => void;

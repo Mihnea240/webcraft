@@ -5,7 +5,6 @@ import type { AtlasWorkerBand } from "./parsers/textureMapper";
 import {
     CORE_REGISTRIES,
     LoadedPack,
-    PackHandle,
     PackId,
     PackSlice,
     registerDefaultRegistries,
@@ -16,6 +15,8 @@ import {
     RegistryId,
     RegistryName,
 } from "./registry";
+import { StaticComponentSlot } from "@engine/block/ecs";
+import type { ParsedBlockTypeDef } from "./parsers/ecsBlockMapper";
 import type { BlockModel } from "./rp_registries/blockModelRegistry";
 import { WorkerEntryPoint } from "./worker/main";
 
@@ -120,7 +121,7 @@ export class AssetContext {
     }
 
     public registerLoadedPack(pack: LoadedPack): void {
-        this.loadedPacks.set(pack.handle.packId, pack);
+        this.loadedPacks.set(pack.packId, pack);
     }
 
     /**
@@ -128,18 +129,19 @@ export class AssetContext {
      * into this context, creating and registering the resulting `LoadedPack`.
      */
     public applyDeltas(
-        handle: PackHandle,
+        packId: PackId,
+        url: string,
         deltas: readonly RegistryDelta[],
         templates?: Map<RegistryName, unknown[]>
     ): LoadedPack {
         const pack: LoadedPack = {
-            handle,
+            packId,
+            url,
             activeWorldRefCount: 0,
             resident: true,
             lastActiveTimestamp: performance.now(),
             templates: new Map<RegistryId, unknown[]>(),
-            touchedRegistries: new Set<RegistryId>(),
-            touchedSymbols: new Map<RegistryId, Set<string>>(),
+            definedRegistries: new Set<RegistryId>(),
         };
 
         for (const delta of deltas) {
@@ -150,9 +152,8 @@ export class AssetContext {
             if (!registry) continue;
 
             const slice = registry.appendDelta(delta);
-            this.setPackSlice(desc.id, handle.packId, slice);
-            pack.touchedRegistries.add(desc.id);
-            pack.touchedSymbols.set(desc.id, new Set(slice.keyToId.keys()));
+            this.setPackSlice(desc.id, packId, slice);
+            pack.definedRegistries.add(desc.id);
         }
 
         if (templates) {
@@ -160,7 +161,7 @@ export class AssetContext {
                 const desc = this.catalog.getByName(regName);
                 if (!desc) continue;
                 pack.templates.set(desc.id, tplList);
-                pack.touchedRegistries.add(desc.id);
+                pack.definedRegistries.add(desc.id);
             }
         }
 
@@ -173,7 +174,7 @@ export class AssetContext {
      * Bucket 1 deltas + atlas row bands into this context, and syncs the GPU texture.
      */
     public async loadPack(url: string): Promise<LoadedPack> {
-        const packId = url;
+        const packId: PackId = url;
         const existing = this.loadedPacks.get(packId);
         if (existing && existing.resident) return existing;
 
@@ -185,10 +186,10 @@ export class AssetContext {
         const entryPoint = WorkerEntryPoint.getInstance();
         const result = await entryPoint.parsePackToDeltas(zipBuffer, url);
 
-        const handle: PackHandle = { packId, url, format: "bedrock" };
-        const pack = this.applyDeltas(handle, result.deltas, result.unlinked);
+        const pack = this.applyDeltas(packId, url, result.deltas, result.unlinked);
 
         this.rebaseBlockModelCubes(pack);
+        this.rebaseBlockTypeComponents(pack);
         if (result.atlasBands.length > 0) {
             this.applyAtlasBands(pack, result.atlasBands);
         }
@@ -196,19 +197,18 @@ export class AssetContext {
         return pack;
     }
 
-    /** Shifts each newly appended BlockModel's local `cubeStartId` to physical `cubeGeometries` IDs. */
+    /** Shifts each newly appended BlockModel's 0-based `cubeStartId` to physical `cubeGeometries` IDs. */
     private rebaseBlockModelCubes(pack: LoadedPack): void {
         const cubeRegId = this.catalog.getId(CORE_REGISTRIES.CUBE_GEOMETRIES);
         const modelRegId = this.catalog.getId(CORE_REGISTRIES.BLOCK_MODELS);
         if (cubeRegId === undefined || modelRegId === undefined) return;
 
-        const cubeSlice = this.getPackSlice(cubeRegId, pack.handle.packId);
-        const modelSlice = this.getPackSlice(modelRegId, pack.handle.packId);
+        const cubeSlice = this.getPackSlice(cubeRegId, pack.packId);
+        const modelSlice = this.getPackSlice(modelRegId, pack.packId);
         const modelReg = this.getRegistry<BlockModel>(modelRegId);
         if (!cubeSlice || !modelSlice || !modelReg || cubeSlice.spans.length === 0) return;
 
-        // Local PackBuilder cubes start at 1 (slot 0 reserved); shift by (physicalBase - 1)
-        const cubeShift = cubeSlice.spans[0].start - 1;
+        const cubeShift = cubeSlice.spans[0].start;
         if (cubeShift === 0) return;
 
         for (const modelId of modelSlice.keyToId.values()) {
@@ -217,6 +217,34 @@ export class AssetContext {
             for (const bone of model.boneData) {
                 if (bone.cubeStartId >= 0) {
                     bone.cubeStartId += cubeShift;
+                }
+            }
+        }
+    }
+
+    /** Rebases 1-based local Bucket 1 component IDs in `basePermutation` to physical registry slots. */
+    private rebaseBlockTypeComponents(pack: LoadedPack): void {
+        const blockTypeRegId = this.catalog.getId(CORE_REGISTRIES.BLOCK_TYPES);
+        if (blockTypeRegId === undefined) return;
+        const blockSlice = this.getPackSlice(blockTypeRegId, pack.packId);
+        if (!blockSlice) return;
+
+        const componentRefs: [StaticComponentSlot, PackSlice | undefined][] = [
+            [StaticComponentSlot.TRANSFORMATION, this.getPackSlice(this.catalog.getId(CORE_REGISTRIES.TRANSFORMATION_COMPONENT)!, pack.packId)],
+            [StaticComponentSlot.LIGHT, this.getPackSlice(this.catalog.getId(CORE_REGISTRIES.LIGHT_COMPONENT)!, pack.packId)],
+            [StaticComponentSlot.COLLISION_BOX, this.getPackSlice(this.catalog.getId(CORE_REGISTRIES.COLLISION_BOX_COMPONENT)!, pack.packId)],
+            [StaticComponentSlot.SELECTION_BOX, this.getPackSlice(this.catalog.getId(CORE_REGISTRIES.SELECTION_BOX_COMPONENT)!, pack.packId)],
+        ];
+
+        const blockTypeReg = this.getRegistry<ParsedBlockTypeDef>(blockTypeRegId);
+        for (const typeId of blockSlice.keyToId.values()) {
+            const def = blockTypeReg.storage.get(typeId);
+            if (!def) continue;
+            const slots = def.basePermutation.slots;
+            for (const [slotIdx, slice] of componentRefs) {
+                const localPlusOne = slots[slotIdx];
+                if (localPlusOne > 0 && slice) {
+                    slots[slotIdx] = resolveSliceOffset(slice, localPlusOne - 1);
                 }
             }
         }
@@ -263,7 +291,7 @@ export class AssetContext {
         }
 
         // Shift TextureStruct (atlas_v, atlas_w) for textures owned by this pack
-        const texSlice = this.getPackSlice(texRegId, pack.handle.packId);
+        const texSlice = this.getPackSlice(texRegId, pack.packId);
         if (texSlice) {
             for (const span of texSlice.spans) {
                 for (let i = 0; i < span.count; i++) {
@@ -279,8 +307,8 @@ export class AssetContext {
             }
         }
 
-        this.setPackSlice(atlasRegId, pack.handle.packId, { spans: bandSpans, keyToId: new Map() });
-        pack.touchedRegistries.add(atlasRegId);
+        this.setPackSlice(atlasRegId, pack.packId, { spans: bandSpans, keyToId: new Map() });
+        pack.definedRegistries.add(atlasRegId);
 
         // Sync DataArrayTexture on GPUResourceManager
         const colorData = new Uint8Array(this.atlasColorBuffer, 0, this.atlasLayerCount * layerBytes);
@@ -297,14 +325,14 @@ export class AssetContext {
     }
 
     /**
-     * Unloads a pack and frees all of its spans across every touched registry
+     * Unloads a pack and frees all of its spans across every registry it defines
      * (including atlas row bands) if no active world references it.
      */
     public unloadPack(packId: PackId): boolean {
         const pack = this.loadedPacks.get(packId);
         if (!pack || pack.activeWorldRefCount > 0) return false;
 
-        for (const regId of pack.touchedRegistries) {
+        for (const regId of pack.definedRegistries) {
             const sliceMap = this.packSlices[regId];
             const slice = sliceMap?.get(packId);
             if (slice) {
@@ -327,4 +355,13 @@ export class AssetContext {
         }
         this.loadedPacks.clear();
     }
+}
+
+function resolveSliceOffset(slice: PackSlice, localOffset: number): number {
+    let remaining = localOffset;
+    for (const span of slice.spans) {
+        if (remaining < span.count) return span.start + remaining;
+        remaining -= span.count;
+    }
+    return 0;
 }

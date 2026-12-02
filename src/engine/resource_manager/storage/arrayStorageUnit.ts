@@ -1,4 +1,4 @@
-import { StorageUnit } from "./storageUnit";
+import { StorageSlice, StorageUnit } from "./storageUnit";
 
 export class ArrayStorageUnit<ElementType, MetaType = void> implements StorageUnit<ElementType, MetaType> {
     public readonly data: ElementType[] = [];
@@ -66,6 +66,33 @@ export class ArrayStorageUnit<ElementType, MetaType = void> implements StorageUn
         this.data.length = 0;
         if (this.useMetadata) {
             this.metadata.length = 0;
+        }
+    }
+
+    public extractSlice(start: number, count: number): StorageSlice<MetaType> {
+        const items = count > 0 ? this.data.slice(start, start + count) : [];
+        const metadata = this.useMetadata && this.metadata.length > start
+            ? this.metadata.slice(start, start + count)
+            : undefined;
+        return { count, items, metadata };
+    }
+
+    public copyFromSlice(
+        destStart: number,
+        slice: StorageSlice<MetaType>,
+        srcStart: number = 0,
+        count: number = slice.count
+    ): void {
+        const items = slice.items;
+        if (!items || count <= 0) return;
+        for (let i = 0; i < count; i++) {
+            this.data[destStart + i] = items[srcStart + i] as ElementType;
+            if (this.useMetadata && slice.metadata) {
+                const meta = slice.metadata[srcStart + i];
+                if (meta !== undefined) {
+                    this.metadata[destStart + i] = meta;
+                }
+            }
         }
     }
 

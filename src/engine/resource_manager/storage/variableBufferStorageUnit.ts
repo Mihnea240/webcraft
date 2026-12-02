@@ -1,4 +1,4 @@
-import { StorageUnit } from "./storageUnit";
+import { StorageSlice, StorageUnit } from "./storageUnit";
 
 type TypedArray =
     | Int8Array
@@ -126,6 +126,49 @@ export class VariableBufferStorageUnit<T extends TypedArray, MetaType = void> im
         this.size = 0;
         if (this.useMetadata) {
             this.metadataTable.length = 0;
+        }
+    }
+
+    public extractSlice(start: number, count: number): StorageSlice<MetaType> {
+        const bpe = this.bytesPerElement;
+        const metadata = this.useMetadata && this.metadataTable.length > start
+            ? this.metadataTable.slice(start, start + count)
+            : undefined;
+        return {
+            count,
+            buffer: count > 0 ? this.buffer : undefined,
+            byteOffset: start * bpe,
+            byteLength: count * bpe,
+            metadata,
+        };
+    }
+
+    public copyFromSlice(
+        destStart: number,
+        slice: StorageSlice<MetaType>,
+        srcStart: number = 0,
+        count: number = slice.count
+    ): void {
+        if (count <= 0) return;
+        const bpe = this.bytesPerElement;
+        this.ensureCapacity(destStart + count);
+        if (destStart + count > this.allocatedLength) {
+            this.allocatedLength = destStart + count;
+        }
+
+        if (slice.buffer) {
+            const srcByteOffset = (slice.byteOffset ?? 0) + srcStart * bpe;
+            new Uint8Array(this.buffer, destStart * bpe, count * bpe)
+                .set(new Uint8Array(slice.buffer, srcByteOffset, count * bpe));
+        }
+
+        if (this.useMetadata && slice.metadata) {
+            for (let i = 0; i < count; i++) {
+                const meta = slice.metadata[srcStart + i];
+                if (meta !== undefined) {
+                    this.metadataTable[destStart + i] = meta;
+                }
+            }
         }
     }
 

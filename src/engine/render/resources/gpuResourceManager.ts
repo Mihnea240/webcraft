@@ -1,10 +1,4 @@
 import * as Three from 'three/webgpu';
-
-import { ResourcePack } from '../../resource_manager/RP';
-import { AtlasRegistry } from '../../resource_manager/rp_registries/atlasRegistry';
-import { BlockTextureRegistry } from '../../resource_manager/rp_registries/blockTextureRegistry';
-import { CubeGeometryRegistry } from '../../resource_manager/rp_registries/cubeGeometryRegistry';
-
 import * as Constants from "@engine/resource_manager/constants";
 import { int, struct, texture, uv, vec2 } from 'three/tsl';
 
@@ -123,102 +117,6 @@ export class GPUResourceManager {
         this.terrainTexture.generateMipmaps = true;
         this.terrainTexture.needsUpdate = true;
         this.terrainTextureNode = texture(this.terrainTexture);
-    }
-
-    /**
-     * Dispatches updates to each individual GPU resource from the given pack registries.
-     */
-    public syncFromRegistries(pack: ResourcePack): void {
-        this.syncCubeGeometries(pack.get(CubeGeometryRegistry));
-        this.syncTextureDescriptors(pack.get(BlockTextureRegistry));
-        this.syncAtlasTextures(pack.get(AtlasRegistry));
-    }
-
-    /**
-     * Binds cube geometries storage buffer from the CubeGeometryRegistry.
-     */
-    public syncCubeGeometries(registry: CubeGeometryRegistry): void {
-        this.cubes.setFromBuffer(registry.storage.buffer);
-    }
-
-    /**
-     * Binds texture descriptors storage buffer from the BlockTextureRegistry.
-     */
-    public syncTextureDescriptors(registry: BlockTextureRegistry): void {
-        this.textureDescriptors.setFromBuffer(registry.storage.buffer);
-    }
-
-    /**
-     * Synchronizes color and optional MERS texture arrays from the AtlasRegistry.
-     */
-    public syncAtlasTextures(registry: AtlasRegistry): void {
-        this.syncColorAtlas(registry);
-        this.syncMersAtlas(registry);
-    }
-
-    public syncColorAtlas(registry: AtlasRegistry): void {
-        const [atlasWidth, atlasHeight] = Constants.ATLAS_DIMENSIONS;
-        const layerSize = atlasWidth * atlasHeight * 4;
-        const layerCount = Math.max(1, registry.storage.size);
-        const colorData = registry.colorBuffer.byteLength >= layerSize * layerCount
-            ? new Uint8Array(registry.colorBuffer, 0, layerSize * layerCount)
-            : new Uint8Array(atlasWidth * atlasHeight * 1 * 4);
-
-        if (!this.terrainTexture) {
-            this.terrainTexture = new Three.DataArrayTexture(
-                colorData,
-                atlasWidth,
-                atlasHeight,
-                layerCount
-            );
-        } else {
-            this.terrainTexture.image = {
-                data: colorData,
-                width: atlasWidth,
-                height: atlasHeight,
-                depth: layerCount
-            };
-        }
-        this.terrainTexture.source.dataReady = true;
-        this.terrainTexture.minFilter = Three.NearestMipmapLinearFilter;
-        this.terrainTexture.magFilter = Three.NearestFilter;
-        this.terrainTexture.generateMipmaps = true;
-        this.terrainTexture.needsUpdate = true;
-        if (this.terrainTextureNode) {
-            this.terrainTextureNode.value = this.terrainTexture;
-        } else {
-            this.terrainTextureNode = texture(this.terrainTexture);
-        }
-    }
-
-    public syncMersAtlas(registry: AtlasRegistry): void {
-        const [atlasWidth, atlasHeight] = Constants.ATLAS_DIMENSIONS;
-        const layerSize = atlasWidth * atlasHeight * 4;
-        const layerCount = Math.max(1, registry.storage.size);
-
-        if (registry.mersBuffer && registry.mersBuffer.byteLength >= layerSize * layerCount) {
-            const mersData = new Uint8Array(registry.mersBuffer, 0, layerSize * layerCount);
-            if (!this.mersTexture) {
-                this.mersTexture = new Three.DataArrayTexture(
-                    mersData,
-                    atlasWidth,
-                    atlasHeight,
-                    layerCount
-                );
-            } else {
-                this.mersTexture.image = {
-                    data: mersData,
-                    width: atlasWidth,
-                    height: atlasHeight,
-                    depth: layerCount
-                };
-            }
-            this.mersTexture.source.dataReady = true;
-            this.mersTexture.minFilter = Three.NearestMipmapLinearFilter;
-            this.mersTexture.magFilter = Three.NearestFilter;
-            this.mersTexture.generateMipmaps = true;
-            this.mersTexture.needsUpdate = true;
-        }
     }
 
     createIndexBuffer(quadCount: number): Three.BufferAttribute {

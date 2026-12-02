@@ -1,18 +1,11 @@
 import { AllocationSpan } from "../allocators";
 import { RegistryId } from "./registryDescriptor";
 
-export type PackId = string; // canonical "${url}#${hash}"
-
-export interface PackHandle {
-    readonly packId: PackId;
-    readonly url: string;
-    readonly format: "bedrock" | "java" | "hybrid";
-}
+export type PackId = string;
 
 export interface PackStackSlot {
+    readonly packId: PackId;
     readonly url: string;
-    packId?: PackId;
-    handle?: PackHandle;
     enabled: boolean;
 }
 
@@ -29,7 +22,8 @@ export interface PackSlice {
  * Lightweight metadata + Bucket 2 raw templates for a pack loaded in an AssetContext.
  */
 export interface LoadedPack {
-    readonly handle: PackHandle;
+    readonly packId: PackId;
+    readonly url: string;
     activeWorldRefCount: number;
     resident: boolean;
     lastActiveTimestamp: number;
@@ -37,9 +31,6 @@ export interface LoadedPack {
     /** Bucket 2 unlinked raw templates carried by this pack, keyed by RegistryId. */
     readonly templates: Map<RegistryId, unknown[]>;
 
-    /** Which RegistryIds this pack actually modified (for fast DAG diffing & cleanup). */
-    readonly touchedRegistries: Set<RegistryId>;
-
-    /** Normalized symbol keys touched per RegistryId (for dirty-symbol diffing). */
-    readonly touchedSymbols: Map<RegistryId, Set<string>>;
+    /** Which RegistryIds this pack defines entries or templates for (for DAG diffing & cleanup). */
+    readonly definedRegistries: Set<RegistryId>;
 }
