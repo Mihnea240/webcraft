@@ -1,6 +1,8 @@
 import { AtlasBuilder } from "@engine/utils/atlasBuilder";
 import { extractFromImageFile, fileToJson, ZipFileEntry } from "@engine/utils/decoders";
-import { AtlasCategory, AtlasRegistry, AtlasTileRegistry, BlockTextureRegistry } from "../rp_registries";
+import { AtlasCategory } from "../rp_registries";
+import { CORE_REGISTRIES, PackBuilder, Registry } from "../registry";
+import type { BlockTextureDescriptor } from "../rp_registries/blockTextureRegistry";
 
 import * as Constants from "../constants";
 
@@ -31,6 +33,12 @@ export interface AtlasWorkerBand {
     padding: number;
     colorBuffer: ArrayBuffer;
     mersBuffer?: ArrayBuffer;
+}
+
+export interface TileDef {
+    readonly key: string;
+    readonly variants: Array<{ readonly textureKey: string; readonly weight?: number }>;
+    readonly aliasOf?: string;
 }
 
 interface LocalLayer {
@@ -125,15 +133,17 @@ export class TextureMapper {
 
     public fallbackTextureId!: number;
     terrainParser!: TerrainParser;
+    private readonly blockTextures: Registry<BlockTextureDescriptor, any>;
+    private readonly seenTileKeys = new Set<string>();
 
     constructor(
         public zipBuffer: ArrayBuffer,
         public headers: Map<string, ZipFileEntry>,
-        public blockTextureRegistry: BlockTextureRegistry,
-        public atlasTileRegistry: AtlasTileRegistry,
-        public atlasRegistry: AtlasRegistry,
+        public pack: PackBuilder,
         public useMers: boolean = false
-    ) {}
+    ) {
+        this.blockTextures = pack.getRegistry(CORE_REGISTRIES.BLOCK_TEXTURES);
+    }
 
     get colorAtlasBuilder(): AtlasBuilder {
         return this.localLayers[0]?.color;
@@ -294,7 +304,8 @@ export class TextureMapper {
 
     addTerrainEntry(name: string, entry: TextureData1) {
         const isMultiArray = Array.isArray(entry.textures) && entry.textures.length > 1;
-        let firstTileId: number | undefined;
+        let firstTileKey: string | undefined;
+        let firstTileIndex: number | undefined;
         let i = 0;
 
         for (const texture of this.terrainParser.enties(entry)) {
@@ -306,17 +317,21 @@ export class TextureMapper {
 
             if (config.variations) {
                 const variations = config.variations;
-                const variationData: number[] = [];
+                const variants: Array<{ textureKey: string; weight?: number }> = [];
 
                 for (let v = 0; v < variations.length; v++) {
                     this.terrainParser.incorporateVariation(config, v);
-
-                    const id = this.addTile(config);
-                    variationData.push(id, variations[v].weight!);
+                    this.addTile(config);
+                    const texKey = config.textureRegistryName ?? config.path;
+                    variants.push({ textureKey: texKey, weight: variations[v].weight });
                 }
 
-                const tileId = this.atlasTileRegistry.register(tileKey, variationData);
-                if (firstTileId === undefined) firstTileId = tileId;
+                const idx = this.pack.addUnlinked(CORE_REGISTRIES.ATLAS_TILES, { key: tileKey, variants } as TileDef);
+                this.seenTileKeys.add(tileKey);
+                if (firstTileIndex === undefined) {
+                    firstTileIndex = idx;
+                    firstTileKey = tileKey;
+                }
                 i++;
                 continue;
             }
@@ -326,16 +341,29 @@ export class TextureMapper {
                 config.textureRegistryName = `${config.path}__${name}__${i}`;
             }
 
-            const id = this.addTile(config);
-            const tileId = this.atlasTileRegistry.register(tileKey, [id]);
-            if (firstTileId === undefined) firstTileId = tileId;
+            this.addTile(config);
+            const texKey = config.textureRegistryName ?? config.path;
+            const idx = this.pack.addUnlinked(CORE_REGISTRIES.ATLAS_TILES, {
+                key: tileKey,
+                variants: [{ textureKey: texKey }],
+            } as TileDef);
+            this.seenTileKeys.add(tileKey);
+            if (firstTileIndex === undefined) {
+                firstTileIndex = idx;
+                firstTileKey = tileKey;
+            }
         }
 
-        if (isMultiArray && firstTileId !== undefined && this.atlasTileRegistry.keyToId(name) === undefined) {
-            this.atlasTileRegistry.alias(name, firstTileId);
+        if (isMultiArray && firstTileKey !== undefined && !this.seenTileKeys.has(name)) {
+            this.pack.addUnlinked(CORE_REGISTRIES.ATLAS_TILES, {
+                key: name,
+                variants: [],
+                aliasOf: firstTileKey,
+            } as TileDef);
+            this.seenTileKeys.add(name);
         }
 
-        return firstTileId ?? 0;
+        return firstTileIndex ?? 0;
     }
 
     addFlipbookEntry({
@@ -378,8 +406,9 @@ export class TextureMapper {
 
         const pos = this.addTexture(textures.colorTexture, config, textures.mersTexture);
 
-        const id = this.blockTextureRegistry.register(config.textureRegistryName);
-        const view = this.blockTextureRegistry.storage.get(id)!;
+        const id = this.blockTextures.alloc();
+        this.pack.mapKey(CORE_REGISTRIES.BLOCK_TEXTURES, config.textureRegistryName, id);
+        const view = this.blockTextures.storage.get(id)!;
 
         view.atlas_u = pos.x;
         view.atlas_v = pos.y;
@@ -392,7 +421,7 @@ export class TextureMapper {
 
     addTile(config: ImageConfig): number {
         const name = config.textureRegistryName ?? config.path;
-        const existingId = this.blockTextureRegistry.keyToId(name);
+        const existingId = this.pack.keyMaps.get(CORE_REGISTRIES.BLOCK_TEXTURES)?.get(name);
         if (existingId !== undefined) {
             return existingId;
         }
@@ -408,8 +437,9 @@ export class TextureMapper {
         const width = colorTexture.width;
         const height = config.frames ? colorTexture.width : colorTexture.height;
 
-        const id = this.blockTextureRegistry.register(name);
-        const view = this.blockTextureRegistry.storage.get(id)!;
+        const id = this.blockTextures.alloc();
+        this.pack.mapKey(CORE_REGISTRIES.BLOCK_TEXTURES, name, id);
+        const view = this.blockTextures.storage.get(id)!;
         view.atlas_u = pos.x;
         view.atlas_v = pos.y;
         view.atlas_w = pos.localLayerIndex;

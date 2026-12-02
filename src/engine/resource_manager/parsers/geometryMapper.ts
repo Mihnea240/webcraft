@@ -1,5 +1,6 @@
 import { Bones, Cubes } from "@bedrock-types/rp/models/entity/model_entity";
-import { BlockModel, BlockModelRegistry, CubeGeometryMetadata, CubeGeometryRegistry } from "../rp_registries";
+import { BlockModel, CubeGeometryMetadata } from "../rp_registries";
+import { CORE_REGISTRIES, PackBuilder, Registry } from "../registry";
 
 import { InferCPUType } from "bitpacker";
 import { CubeStruct } from "@engine/resource_manager/packing_schemas/rp/cube";
@@ -39,13 +40,17 @@ export class GeometryMapper {
     tempQuat = new Quaternion();
 
     models: Iterable<[string, Geometry | DefaultGeometryFile]>;
+    private readonly cubeGeometries: Registry<InferCPUType<typeof CubeStruct>, CubeGeometryMetadata>;
+    private readonly blockModels: Registry<BlockModel, any>;
 
     constructor(
         public zipBuffer: ArrayBuffer,
         public headers: Map<string, ZipFileEntry>,
-        public cubeGeometryRegistry: CubeGeometryRegistry,
-        public blockModelRegistry: BlockModelRegistry
+        public pack: PackBuilder
     ) {
+        this.cubeGeometries = pack.getRegistry(CORE_REGISTRIES.CUBE_GEOMETRIES);
+        this.blockModels = pack.getRegistry(CORE_REGISTRIES.BLOCK_MODELS);
+
         this.models = this.headers.entries()
             .filter(([path]) => path.match(/^(?:resource_pack\/models\/blocks)\/.*\.json$/))
             .map<[string, Geometry]>(entry => [
@@ -71,7 +76,8 @@ export class GeometryMapper {
     parseBlockModel(model: Model) {
         const blockModel = new BlockModel();
         const name = model.description.identifier;
-        const id = this.blockModelRegistry.register(name, blockModel);
+        const id = this.blockModels.alloc(blockModel);
+        this.pack.mapKey(CORE_REGISTRIES.BLOCK_MODELS, name, id);
         if (!model.bones) return id;
 
         // Map bone names to their corresponding indices in the boneData array
@@ -154,8 +160,8 @@ export class GeometryMapper {
     }
 
     parseCubeGeometry(cube: Cube, transform: Matrix4) {
-        const id = this.cubeGeometryRegistry.storage.add();
-        const view = this.cubeGeometryRegistry.storage.get(id)!;
+        const id = this.cubeGeometries.alloc();
+        const view = this.cubeGeometries.storage.get(id)!;
 
         const offset = this.offset;
         if (cube.origin) offset.fromArray(cube.origin); else offset.copy(defaultOffset);
@@ -198,7 +204,7 @@ export class GeometryMapper {
         view.inset = cube.inset ? Math.floor(cube.inset * 4) : 0;
 
         const materials = this.resolveUvs(view, cube.uv, scale);
-        this.cubeGeometryRegistry.storage.setMeta(id, materials);
+        this.cubeGeometries.storage.setMeta(id, materials);
         return id;
     }
 

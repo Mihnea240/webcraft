@@ -1,4 +1,5 @@
-import { ResourcePack } from "@engine/resource_manager/RP";
+import { AssetContext } from "@engine/resource_manager/assetContext";
+import { PackStackSlot } from "@engine/resource_manager/registry";
 import { World } from "@engine/world";
 import { compose, reflect, shadowRoot, shadowStyle, watcher } from 'web-components';
 
@@ -17,9 +18,8 @@ export class WebcraftPack extends HTMLElement {
     @reflect("packs")
     accessor packsStr = "";
 
-    public rootPack?: ResourcePack;
-    public activePack?: ResourcePack;
-    private loadedPacks = new Map<string, ResourcePack>();
+    public assetContext = new AssetContext();
+    private packStack: PackStackSlot[] = [];
     private attachedWorlds = new Set<World>();
     private isSyncing = false;
 
@@ -52,88 +52,50 @@ export class WebcraftPack extends HTMLElement {
         this.packsStr = list.join(", ");
     }
 
-    /**
-     * Dynamically appends a resource pack into the active cascade chain.
-     */
-    public async addPack(url: string): Promise<ResourcePack> {
+    public async addPack(url: string) {
         const cleanUrl = url.trim();
-        if (this.loadedPacks.has(cleanUrl)) {
-            return this.loadedPacks.get(cleanUrl)!;
-        }
+        const existing = this.packStack.find(s => s.url === cleanUrl);
+        if (existing) return this.assetContext.loadedPacks.get(existing.packId!)!;
 
         console.log(`[WebcraftPack] Loading resource pack: ${cleanUrl}`);
+        const loaded = await this.assetContext.loadPack(cleanUrl);
+        this.packStack.push({
+            url: cleanUrl,
+            packId: loaded.handle.packId,
+            handle: loaded.handle,
+            enabled: true,
+        });
 
-        let newPack: ResourcePack;
-        if (!this.activePack) {
-            newPack = new ResourcePack(cleanUrl);
-            newPack.default();
-            this.rootPack = newPack;
-        } else {
-            newPack = this.activePack.linkedClone(cleanUrl);
-        }
-
-        await newPack.load();
-        this.activePack = newPack;
-        this.loadedPacks.set(cleanUrl, newPack);
-
-        // Keep reflected attribute synchronized
         const currentList = this.packs;
         if (!currentList.includes(cleanUrl)) {
             currentList.push(cleanUrl);
             this.packsStr = currentList.join(", ");
         }
 
-        // Notify and update all attached worlds
         for (const world of this.attachedWorlds) {
-            world.setResourcePack(this.activePack);
+            world.setAssetContext(this.assetContext, this.packStack);
             if (!world.isWorldLoaded) {
                 world.loadWorld();
             } else {
-                world.chunkManager.remeshAllChunks?.();
+                world.chunkManager.remeshAllChunks();
             }
         }
 
         this.dispatchEvent(new CustomEvent("pack-loaded", {
-            detail: { pack: newPack, url: cleanUrl },
+            detail: { pack: loaded, url: cleanUrl },
             bubbles: true
         }));
 
-        console.log(`[WebcraftPack] Successfully loaded and synchronized pack: ${cleanUrl}`);
-        return newPack;
-    }
-
-    /**
-     * Removes a pack from the cascade chain and updates child worlds.
-     */
-    public removePack(url: string): void {
-        const cleanUrl = url.trim();
-        const packToRemove = this.loadedPacks.get(cleanUrl);
-        if (!packToRemove || !this.activePack) return;
-
-        this.activePack = this.activePack.removePack(packToRemove);
-        this.loadedPacks.delete(cleanUrl);
-
-        const currentList = this.packs.filter(p => p !== cleanUrl);
-        this.packsStr = currentList.join(", ");
-
-        for (const world of this.attachedWorlds) {
-            world.setResourcePack(this.activePack);
-            world.chunkManager.remeshAllChunks?.();
-        }
-
-        this.dispatchEvent(new CustomEvent("pack-removed", {
-            detail: { url: cleanUrl },
-            bubbles: true
-        }));
+        console.log(`[WebcraftPack] Loaded pack: ${cleanUrl}`);
+        return loaded;
     }
 
     private async syncPacks() {
         if (this.isSyncing) return;
         this.isSyncing = true;
         try {
-            const urls = this.packs;
-            for (const url of urls) {
-                if (!this.loadedPacks.has(url)) {
+            for (const url of this.packs) {
+                if (!this.packStack.some(s => s.url === url)) {
                     await this.addPack(url);
                 }
             }
@@ -148,17 +110,16 @@ export class WebcraftPack extends HTMLElement {
 
         this.attachedWorlds.add(world);
 
-        if (this.activePack) {
-            world.setResourcePack(this.activePack);
+        if (this.packStack.length > 0) {
+            world.setAssetContext(this.assetContext, this.packStack);
             world.loadWorld();
         } else {
             this.syncPacks().then(() => {
-                if (this.activePack) {
-                    world.setResourcePack(this.activePack);
+                if (this.packStack.length > 0) {
+                    world.setAssetContext(this.assetContext, this.packStack);
                     world.loadWorld();
                 }
             });
         }
     };
 }
-

@@ -1,4 +1,5 @@
-import { ResourcePackDelta } from "../io/resourcePackIO";
+import { AtlasWorkerBand } from "../parsers/textureMapper";
+import { RegistryDelta, RegistryName } from "../registry";
 
 export const enum WorkerEventType {
     PARSE_RESOURCE_PACK = "PARSE_RESOURCE_PACK",
@@ -9,12 +10,15 @@ export interface WorkerRequest {
     type: WorkerEventType;
     packUrl?: string;
     zipBuffer: ArrayBuffer;
+    useMers?: boolean;
 }
 
 export interface WorkerResponse {
     type: WorkerEventType;
     packUrl?: string;
-    delta: ResourcePackDelta;
+    deltas: RegistryDelta[];
+    unlinked: Map<RegistryName, unknown[]>;
+    atlasBands: AtlasWorkerBand[];
 }
     
 
@@ -39,7 +43,7 @@ export class WorkerEntryPoint {
      */
     private initWorker() {
         this.worker = new Worker(
-            new URL("./worker/main.ts", import.meta.url),
+            new URL("./workerMain.ts", import.meta.url),
             { type: "module" }
         );
     }

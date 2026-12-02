@@ -1,6 +1,5 @@
 import { World } from "@engine/world";
 import { WorldMetadata } from "@engine/world/worldMetadata";
-import { ResourcePack } from "@engine/resource_manager/RP";
 import { compose, event, reflect, shadowRoot, shadowStyle, watcher } from 'web-components';
 
 declare global {
@@ -81,17 +80,8 @@ export class WebcraftWorld extends HTMLElement {
 				showGrid: Boolean(this.showGrid),
 				showAxis: Boolean(this.showAxis),
 				showAtlasSlices: Boolean(this.showAtlas),
-			}, this.world.resourcePack?.gpuResources);
+			}, this.world.assetContext?.gpuResources);
 		}
-	}
-
-	set resourcePack(pack: ResourcePack) {
-		this.world.setResourcePack(pack);
-		this.syncSceneDebugOptions();
-	}
-
-	get resourcePack(): ResourcePack {
-		return this.world.resourcePack;
 	}
 
 	connectedCallback() {
@@ -102,12 +92,6 @@ export class WebcraftWorld extends HTMLElement {
 
 		this.syncSceneDebugOptions();
 
-		this.world.worldDatabaseManager.init().then(() => {
-			if (this.autoSave) {
-				this.world.worldDatabaseManager.startAutoSave();
-			}
-		});
-
 		const event = new CustomEvent("request-resource-pack", {
 			detail: this.world,
 			bubbles: true,
@@ -117,9 +101,7 @@ export class WebcraftWorld extends HTMLElement {
 		document.dispatchEvent(event);
 	}
 
-	disconnectedCallback() {
-		this.world.worldDatabaseManager.stopAutoSave();
-	}
+	disconnectedCallback() {}
 
 	private registerPlayer(player: any) {
 		this.world.addPlayer(player);

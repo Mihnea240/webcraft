@@ -22,6 +22,15 @@ export type RemeshScope =
     | "particle"
     | "block_palette";
 
+export interface RegistryDelta {
+    readonly registryName: RegistryName;
+    readonly count: number;
+    readonly buffer?: ArrayBuffer;
+    readonly items?: unknown[];
+    readonly metadata?: unknown[];
+    readonly mappings: [string, number][];
+}
+
 export interface GpuBufferHandler {
     onResize(newBuffer: ArrayBuffer): void;
     onWrite(startSlot: number, count: number): void;
@@ -35,6 +44,8 @@ export interface RegistryDescriptorInput<E = any, M = void> {
     readonly remeshScope?: RemeshScope;
     readonly componentSlotId?: number;
     readonly reserveDefaultZero?: boolean;
+    /** Optional value written to slot 0 when `reserveDefaultZero` is true (guarantees non-null default). */
+    readonly createDefaultZero?: () => Partial<E> | E;
 
     createStorage: () => StorageUnit<E, M>;
     createAllocator: () => SlotAllocator;

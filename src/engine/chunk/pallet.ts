@@ -1,11 +1,10 @@
-import { BlockDescriptor, BlockPermutation, BlockPermutationRegistry, BlockTypeRegistry } from "@engine/resource_manager/rp_registries/blockTypeRegistry";
+import { BinaryBlockPermutation } from "@engine/block/ecs";
+import { BlockDescriptor } from "@engine/resource_manager/rp_registries/blockTypeRegistry";
 import { World } from "@engine/world";
 import { Chunk } from "./chunk";
 
-
-
-export class BlockPallet { 
-    permutations: BlockPermutation[] = [];
+export class BlockPallet {
+    permutations: BinaryBlockPermutation[] = [];
     descriptors: BlockDescriptor[] = [0];
     descriptorInstances: number[] = [0];
 
@@ -17,24 +16,16 @@ export class BlockPallet {
         this.descriptorInstances[0] = Chunk.SIZE ** 3;
     }
 
-    get blockTypeRegistry() {
-        return this.world.resourcePack.get(BlockTypeRegistry);
-    }
-
-    get permutationRegistry() { 
-        return this.world.resourcePack.get(BlockPermutationRegistry);
-    }
-
     get size() {
         return this.descriptors.length;
     }
 
-    addBlock(descriptor: BlockDescriptor) { 
+    addBlock(descriptor: BlockDescriptor) {
         if (descriptor === 0) {
             this.descriptorInstances[0]--;
             return 0;
         }
-            
+
         const existingId = this.descriptorToId.get(descriptor);
         if (existingId !== undefined) {
             this.descriptorInstances[existingId]++;
@@ -45,11 +36,9 @@ export class BlockPallet {
             return existingId;
         }
 
-        const blockType = this.blockTypeRegistry.getByDescriptor(descriptor);
-        const permutation = this.permutationRegistry.getByDescriptor(descriptor);
-
-        if (!blockType || !permutation) {
-            throw new Error(`Block type or permutation not found for descriptor ${descriptor}`);
+        const permutation = this.world.registryContext.getPermutationByDescriptor(descriptor);
+        if (!permutation) {
+            throw new Error(`Block permutation not found for descriptor ${descriptor}`);
         }
 
         const id = this.descriptors.length;
@@ -72,7 +61,7 @@ export class BlockPallet {
         }
     }
 
-    getPermutation(id: number) { 
+    getPermutation(id: number): BinaryBlockPermutation | undefined {
         return this.permutations[id - 1];
     }
 
@@ -83,7 +72,7 @@ export class BlockPallet {
     remap() {
         const newDescriptors: BlockDescriptor[] = [0];
         const newDescriptorInstances: number[] = [0];
-        const newPermutations: BlockPermutation[] = [];
+        const newPermutations: BinaryBlockPermutation[] = [];
         const newDescriptorToId: Map<BlockDescriptor, number> = new Map();
         newDescriptorToId.set(0, 0);
 

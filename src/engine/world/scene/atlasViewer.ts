@@ -24,9 +24,8 @@ export class AtlasViewer {
     }
 
     generateQuads(world: World) {
-        const atlasRegistry = world.resourcePack.get(AtlasRegistry);
-        const terrainTexture = world.resourcePack.gpuResources.terrainTexture;
-        const layerCount = atlasRegistry.storage.size;
+        const terrainTexture = world.assetContext.gpuResources.terrainTexture;
+        const layerCount = world.assetContext.atlasLayerCount;
 
         this.quadMaterial.colorNode = texture(
             terrainTexture,

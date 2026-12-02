@@ -1,7 +1,7 @@
 import * as Constants from "@engine/resource_manager/constants";
 import * as Three from 'three/webgpu';
 import { ChunkDataStruct, QuadStruct } from "../../resource_manager/packing_schemas/rp";
-import { ResourcePack } from "../../resource_manager/RP";
+import { AssetContext } from "../../resource_manager/assetContext";
 import { ChunkRenderRegistry } from "../../resource_manager/rp_registries/chunkRenderRegistry";
 import { World } from "../../world/world";
 import { createTerrainMaterial } from "../shaders/terrain/main.tsl";
@@ -45,10 +45,10 @@ export class WorldGpuResourceManager {
     }
 
     /**
-     * Binds the current world local storage nodes and pack GPU resources to the terrain shader material.
+     * Binds the current world local storage nodes and AssetContext GPU resources to the terrain shader material.
      */
-    public initMaterial(pack?: ResourcePack): void {
-        const gpuResources = (pack ?? this.world.resourcePack)?.gpuResources;
+    public initMaterial(assetContext?: AssetContext): void {
+        const gpuResources = (assetContext ?? this.world.assetContext)?.gpuResources;
         if (!gpuResources) return;
 
         this.chunkMaterial = createTerrainMaterial({

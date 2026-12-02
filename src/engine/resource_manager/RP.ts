@@ -182,8 +182,6 @@ export class ResourcePack {
 
     private async parseAssets() {
         const entryPoint = WorkerEntryPoint.getInstance();
-        const result = await entryPoint.parsePackToDeltas(this.zipBuffer, this.packUrl);
-
-        ResourcePackIO.applyRecord(this, result.delta);
+        await entryPoint.parsePackToDeltas(this.zipBuffer, this.packUrl);
     }
 }

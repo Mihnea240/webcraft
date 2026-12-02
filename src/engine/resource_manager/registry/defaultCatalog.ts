@@ -1,4 +1,5 @@
-import { StaticComponentSlot } from "@engine/block/ecs";
+import { BinaryBlockPermutation, STATIC_COMPONENT_COUNT, StaticComponentSlot } from "@engine/block/ecs";
+import { BlockModel } from "../rp_registries/blockModelRegistry";
 import * as Constants from "../constants";
 import {
     AABBStruct,
@@ -17,6 +18,11 @@ import {
     VariableBufferStorageUnit,
 } from "../storage";
 import { RegistryCatalog, registryCatalog } from "./registryCatalog";
+import {
+    resolveAtlasTiles,
+    resolveGeometryComponents,
+    resolveWorldPermutations,
+} from "./defaultResolvers";
 
 export const CORE_REGISTRIES = {
     // Core Bucket 1 assets
@@ -90,6 +96,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         storageKind: "array",
         remeshScope: "chunk_mesh",
         reserveDefaultZero: true,
+        createDefaultZero: () => new BlockModel(),
         createStorage: () => new ArrayStorageUnit(1024, false),
         createAllocator: () => new FreeSlotAllocator(65536),
     });
@@ -198,6 +205,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         remeshScope: "chunk_mesh",
         createStorage: () => new VariableBufferStorageUnit(Uint16Array, 4096, false),
         createAllocator: () => new SlabAllocator(65536),
+        resolve: resolveAtlasTiles,
     });
 
     catalog.register({
@@ -212,8 +220,16 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
         remeshScope: "chunk_mesh",
         componentSlotId: StaticComponentSlot.GEOMETRY,
         reserveDefaultZero: true,
+        createDefaultZero: () => ({
+            model_id: 0,
+            culling_id: 0,
+            culling_layer: 0,
+            uv_lock_mask: 0,
+            bone_visibility_mask: 0xFFFF,
+        }),
         createStorage: () => new BufferStorageUnit(GeometryComponentStruct, 1024, false),
         createAllocator: () => new FreeSlotAllocator(65536),
+        resolve: resolveGeometryComponents,
     });
 
     catalog.register({
@@ -241,8 +257,11 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
             CORE_REGISTRIES.MATERIAL_INSTANCES_COMPONENT,
         ],
         remeshScope: "block_palette",
+        reserveDefaultZero: true,
+        createDefaultZero: () => new BinaryBlockPermutation(STATIC_COMPONENT_COUNT),
         createStorage: () => new ArrayStorageUnit(4096, false),
         createAllocator: () => new FreeSlotAllocator(65536),
+        resolve: resolveWorldPermutations,
     });
 
     return catalog;

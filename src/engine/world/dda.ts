@@ -1,8 +1,9 @@
-import { InferCPUType } from "node_modules/bitpacker/dist";
+import { InferCPUType } from "bitpacker";
 import * as Three from "three";
 import { BlockRefrence } from "../block/blockRefrence";
 import { CubeStruct } from "../resource_manager/packing_schemas/rp";
-import { CubeGeometryRegistry } from "../resource_manager/rp_registries";
+import { CORE_REGISTRIES } from "../resource_manager/registry";
+import type { BlockModel } from "../resource_manager/rp_registries/blockModelRegistry";
 import { Face } from "../utils/faces";
 import { World } from "./world";
 
@@ -56,26 +57,37 @@ export class Raycaster {
     }
 
     intersectsModel(ray: Ray, hit: RaycastHit): RaycastHit | undefined {
-        const block = hit.block;
-        const cubeRegistry = this.world.resourcePack.get(CubeGeometryRegistry);
-        const blockView = block.getBlockView();
-        const bakedGeometry = blockView?.getBlockPermutation()?.bakedGeometry!;
+        const cubeReg = this.world.assetContext.getRegistryByName<InferCPUType<typeof CubeStruct>>(CORE_REGISTRIES.CUBE_GEOMETRIES);
+        const modelReg = this.world.assetContext.getRegistryByName<BlockModel>(CORE_REGISTRIES.BLOCK_MODELS);
+        const geoReg = this.world.registryContext.getRegistryByName(CORE_REGISTRIES.GEOMETRY_COMPONENT);
 
+        const perm = hit.block.getBlockView()!.getBlockPermutation();
+        const geo = geoReg.storage.get(perm.geometryId);
+        const model = modelReg.storage.get(geo.model_id);
+
+        const boneVisMask = geo.bone_visibility_mask;
         let closestDistance = Infinity;
+        let cubeIdx = 0;
         this.auxWorldDirection.copy(ray.direction).normalize();
-        for (let i = 0; i < bakedGeometry.cubes.length; i++) {
-            const bakedCube = bakedGeometry.cubes[i];
-            const cubeView = cubeRegistry.storage.get(bakedCube.cubeId);
-            if (!cubeView) continue;
 
-            const intersection = this.rayCubeIntersection(ray, cubeView);
-            if (intersection && intersection.distance < closestDistance) {
-                closestDistance = intersection.distance;
-                hit.bakedGeometryId = i;
-                hit.geometryIntersection
-                    .copy(ray.origin)
-                    .addScaledVector(this.auxWorldDirection, intersection.distance);
-                hit.geometryHitFace = intersection.hitFace;
+        for (let b = 0; b < model.boneData.length; b++) {
+            const bone = model.boneData[b];
+            if (b < 16 && (boneVisMask & (1 << b)) === 0) {
+                cubeIdx += bone.cubeCount;
+                continue;
+            }
+            for (let c = 0; c < bone.cubeCount; c++) {
+                const cubeView = cubeReg.storage.get(bone.cubeStartId + c);
+                const intersection = this.rayCubeIntersection(ray, cubeView);
+                if (intersection && intersection.distance < closestDistance) {
+                    closestDistance = intersection.distance;
+                    hit.bakedGeometryId = cubeIdx;
+                    hit.geometryIntersection
+                        .copy(ray.origin)
+                        .addScaledVector(this.auxWorldDirection, intersection.distance);
+                    hit.geometryHitFace = intersection.hitFace;
+                }
+                cubeIdx++;
             }
         }
 

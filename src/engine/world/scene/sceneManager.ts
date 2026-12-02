@@ -143,11 +143,9 @@ export class SceneManager {
         const block = hit.block;
         const view = block.getBlockView()!;
 
-        const selectionBoxComponent = view.getComponent(SelectionBoxComponent) as SelectionBoxComponent || SelectionBoxComponent.defaultSelectionBox;
-        const data = selectionBoxComponent.data;
-
+        const data = view.getSelectionBox();
         this.selectionMesh.setPosition(block.worldX + data[0], block.worldY + data[1], block.worldZ + data[2]);
-        this.selectionMesh.setScale(data[4], data[5], data[6]);
+        this.selectionMesh.setScale(data[3], data[4], data[5]);
 
         const { x, y, z } = hit.geometryIntersection;
         this.selectionMesh.setIntersectionPoint(x, y, z);

@@ -1,5 +1,8 @@
+import type { BinaryBlockPermutation } from "@engine/block/ecs";
 import { AssetContext } from "./assetContext";
+import type { ParsedBlockTypeDef } from "./parsers/ecsBlockMapper";
 import {
+    CORE_REGISTRIES,
     LoadedPack,
     PackId,
     PackStackSlot,
@@ -58,22 +61,36 @@ export class WorldRegistryContext {
         return packs;
     }
 
-    public getRegistry<E = any, M = void>(id: RegistryId): Registry<E, M> | undefined {
-        return this.registries[id] as Registry<E, M> | undefined;
+    public getRegistry<E = any, M = void>(id: RegistryId): Registry<E, M> {
+        const reg = this.registries[id];
+        if (!reg) {
+            throw new Error(`World registry #${id} not found in WorldRegistryContext`);
+        }
+        return reg as Registry<E, M>;
     }
 
-    public getRegistryByName<E = any, M = void>(name: RegistryName): Registry<E, M> | undefined {
+    public getRegistryByName<E = any, M = void>(name: RegistryName): Registry<E, M> {
         const id = this.catalog.getId(name);
-        return id !== undefined ? this.getRegistry<E, M>(id) : undefined;
+        if (id === undefined) {
+            throw new Error(`Registry "${name}" is not registered in RegistryCatalog`);
+        }
+        return this.getRegistry<E, M>(id);
     }
 
-    public getKeyMap(id: RegistryId): Map<string, number> | undefined {
-        return this.keyMaps[id];
+    public getKeyMap(id: RegistryId): Map<string, number> {
+        const map = this.keyMaps[id];
+        if (!map) {
+            throw new Error(`KeyMap for world registry #${id} not found in WorldRegistryContext`);
+        }
+        return map;
     }
 
-    public getKeyMapByName(name: RegistryName): Map<string, number> | undefined {
+    public getKeyMapByName(name: RegistryName): Map<string, number> {
         const id = this.catalog.getId(name);
-        return id !== undefined ? this.keyMaps[id] : undefined;
+        if (id === undefined) {
+            throw new Error(`Registry "${name}" is not registered in RegistryCatalog`);
+        }
+        return this.getKeyMap(id);
     }
 
     /** Resolves a Bucket 1 symbol across this world's active pack stack (top-to-bottom). */
@@ -89,6 +106,23 @@ export class WorldRegistryContext {
     /** Looks up a resolved Bucket 2 symbol in this world's companion keyMap. */
     public resolveWorldSymbol(registryId: RegistryId, symbol: string): number | undefined {
         return this.keyMaps[registryId]?.get(symbol);
+    }
+
+    /** Always returns a valid BinaryBlockPermutation (falls back to default slot 0 transparently). */
+    public getPermutationByDescriptor(descriptor: number): BinaryBlockPermutation {
+        const permRegId = this.catalog.getId(CORE_REGISTRIES.WORLD_PERMUTATIONS)!;
+        const keyMap = this.getKeyMap(permRegId);
+        const reg = this.getRegistry<BinaryBlockPermutation>(permRegId);
+
+        const permId = keyMap.get(String(descriptor)) ?? keyMap.get(String(descriptor & 0xFFFF)) ?? 0;
+        return reg.storage.get(permId);
+    }
+
+    /** Looks up the Bucket 1 ParsedBlockTypeDef for a BlockDescriptor. */
+    public getBlockTypeDef(descriptor: number): ParsedBlockTypeDef | undefined {
+        return this.assetContext
+            .getRegistryByName<ParsedBlockTypeDef>(CORE_REGISTRIES.BLOCK_TYPES)
+            .storage.get(descriptor & 0xFFFF);
     }
 
     /**

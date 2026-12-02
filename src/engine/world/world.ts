@@ -1,6 +1,8 @@
 import { GPUResourceManager } from "@engine/render/resources/gpuResourceManager";
 import { WorldGpuResourceManager } from "@engine/render/resources/worldLocalGpuResourceManager";
-import { ResourcePack } from "@engine/resource_manager/RP";
+import { AssetContext } from "@engine/resource_manager/assetContext";
+import { CORE_REGISTRIES, PackStackSlot } from "@engine/resource_manager/registry";
+import { WorldRegistryContext } from "@engine/resource_manager/worldRegistryContext";
 import { SceneManager } from "./scene/sceneManager";
 
 import { Player } from "@engine/player";
@@ -9,10 +11,8 @@ import { BlockRefrence } from "@engine/block/blockRefrence";
 import { Chunk } from "../chunk";
 import { ChunkManager } from "../chunk/chunkManager";
 import { PlayerRegistry } from "../player/playerRegistry";
-import { BlockDescriptor, BlockPermutationRegistry, BlockTypeRegistry } from "../resource_manager/rp_registries/blockTypeRegistry";
+import { BlockDescriptor } from "../resource_manager/rp_registries/blockTypeRegistry";
 import { Raycaster } from "./dda";
-import { WorldDatabaseManager } from "./io/worldDatabaseManager";
-import { WorldIDB } from "./io/worldIDB";
 import { WorldMetadata } from "./worldMetadata";
 
 export class World {
@@ -21,26 +21,38 @@ export class World {
 	worldGpuResources = new WorldGpuResourceManager(this);
 	chunkManager = new ChunkManager(this);
 	rayCaster = new Raycaster(this);
-	worldIDB = new WorldIDB(this);
-	worldDatabaseManager = new WorldDatabaseManager(this);
 	metadata: WorldMetadata;
 
 	readonly blockCursor = new BlockRefrence(this);
 
-	public resourcePack!: ResourcePack;
+	public assetContext!: AssetContext;
+	public registryContext!: WorldRegistryContext;
 	public isWorldLoaded = false;
+	private isRendererInitialized = false;
 	private lastTime = 0;
 
 	constructor(worldMetadata: WorldMetadata = new WorldMetadata("default")) {
 		this.metadata = worldMetadata;
 	}
 
-	setResourcePack(resourcePack: ResourcePack) {
-		this.resourcePack = resourcePack;
-		this.worldGpuResources.initMaterial(resourcePack);
-		this.sceneManager.setOptions(this.sceneManager.options, resourcePack.gpuResources);
+	setAssetContext(assetContext: AssetContext, stack?: PackStackSlot[]) {
+		if (this.assetContext !== assetContext) {
+			this.registryContext?.dispose();
+			this.assetContext = assetContext;
+			this.registryContext = new WorldRegistryContext(assetContext);
+		}
 
-		this.init();
+		if (stack) {
+			this.registryContext.setPackStack(stack);
+		}
+
+		this.worldGpuResources.initMaterial(assetContext);
+		this.sceneManager.setOptions(this.sceneManager.options, assetContext.gpuResources);
+
+		if (!this.isRendererInitialized) {
+			this.isRendererInitialized = true;
+			this.init();
+		}
 	}
 
 	async init() {
@@ -70,7 +82,6 @@ export class World {
 	addPlayer(player: Player) {
 		player.setWorld(this);
 		this.playerRegistry.addPlayer(player);
-		this.worldDatabaseManager.hydratePlayer(player);
 	}
 
 	removePlayer(player: Player) {
@@ -78,35 +89,13 @@ export class World {
 		this.playerRegistry.removePlayer(player);
 	}
 
-	getBlockDescriptor(name: string, states?: Record<string, any>): BlockDescriptor {
-		const typeRegistry = this.resourcePack.get(BlockTypeRegistry);
-		const permutationRegistry = this.resourcePack.get(BlockPermutationRegistry);
-
-		let typeId = typeRegistry.keyToId(name);
-
+	getBlockDescriptor(name: string, _states?: Record<string, any>): BlockDescriptor {
+		const typeId = this.registryContext.resolveBucket1ByName(CORE_REGISTRIES.BLOCK_TYPES, name);
 		if (typeId === undefined) {
 			console.error(`Block type "${name}" not found in registry.`);
 			return 0;
 		}
-
-		const blockType = typeRegistry.storage.get(typeId)!;
-		const stateBits = states ? blockType.states.encode(states) : 0;
-		const descriptor: BlockDescriptor = (stateBits | typeId) >>> 0;
-
-		const existing = permutationRegistry.getByDescriptor(descriptor);
-		if (existing) {
-			return descriptor;
-		}
-
-		let basePermutation = permutationRegistry.getByDescriptor(typeId)!;
-		const newPermutation = blockType.onStateChanges(stateBits, basePermutation) ?? basePermutation;
-
-		if (newPermutation !== basePermutation) {
-			typeRegistry.bakePermutation(newPermutation, blockType, this.resourcePack);
-		}
-		permutationRegistry.register(descriptor, newPermutation);
-
-		return descriptor;
+		return typeId & 0xFFFF;
 	}
 
 	// Placeholder for future world loading logic
@@ -134,16 +123,17 @@ function testWorld(world: World) {
 		world.getBlockDescriptor("minecraft:warped_nylium"),
 		world.getBlockDescriptor("minecraft:diamond_block"),
 		world.getBlockDescriptor("minecraft:warped_stairs"),
-		// world.getBlockDescriptor("minecraft:redstone"),
-	]
+	].filter(b => b !== 0);
+
+	if (blocks.length === 0) return;
 
 	// Place a dirt ground plane across chunks using the reusable cursor
 	const cursor = world.blockCursor;
 	for (let x = 0; x < 32; x++) {
 		for (let z = 0; z < 32; z++) {
-			const height = Math.sin((x / 32) * Math.PI * 2) * 3 + 5; // Example height function
+			const height = Math.sin((x / 32) * Math.PI * 2) * 3 + 5;
 
-			for (let y = height-1; y < height; y++) {
+			for (let y = height - 1; y < height; y++) {
 				const pick = Math.floor(Math.random() * blocks.length);
 				cursor.setPosition(x, y, z).setBlock(blocks[pick]);
 			}

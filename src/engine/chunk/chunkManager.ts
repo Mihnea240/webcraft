@@ -92,7 +92,7 @@ export class ChunkManager {
     meshChunks(budget?: number) {
         if (this.dirtyChunks.size === 0) return;
 
-        const gpuResources = this.world.resourcePack?.gpuResources;
+        const gpuResources = this.world.assetContext?.gpuResources;
         if (!gpuResources) return;
         const scene = this.world.sceneManager.scene;
         let meshedCount = 0;

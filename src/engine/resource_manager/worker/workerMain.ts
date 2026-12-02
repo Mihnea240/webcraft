@@ -1,23 +1,19 @@
 import { extractHeaders } from "@engine/utils/decoders";
-import { ResourcePack } from "../RP";
-import { ResourcePackIO } from "../io/resourcePackIO";
+import { CullingMapper } from "../parsers/cullingMapper";
+import { EcsBlockMapper } from "../parsers/ecsBlockMapper";
 import { GeometryMapper } from "../parsers/geometryMapper";
 import { TextureMapper } from "../parsers/textureMapper";
-import {
-    AtlasRegistry,
-    AtlasTileRegistry,
-    BlockModelRegistry,
-    BlockTextureRegistry,
-    CubeGeometryRegistry
-} from "../rp_registries";
+import { PackBuilder, registerDefaultRegistries } from "../registry";
 import { WorkerEventType, WorkerRequest, WorkerResponse } from "./main";
+
+registerDefaultRegistries();
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const request = event.data;
 
     if (request.type === WorkerEventType.PARSE_RESOURCE_PACK) {
         try {
-            parseResourcePack(request.zipBuffer, request.packUrl);
+            parseResourcePack(request.zipBuffer, request.packUrl, request.useMers);
         } catch (error) {
             console.error("Worker resource extraction failed:", error);
             throw error;
@@ -25,50 +21,44 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     }
 };
 
-function parseResourcePack(zipBuffer: ArrayBuffer, packUrl?: string) {
-    const rp = new ResourcePack(packUrl ?? "");
-    const blockTextures = rp.register(new BlockTextureRegistry());
-    const atlasTiles = rp.register(new AtlasTileRegistry());
-    const atlasLayers = rp.register(new AtlasRegistry());
-    const cubeGeometries = rp.register(new CubeGeometryRegistry());
-    const blockModels = rp.register(new BlockModelRegistry());
-
-    // 1. Extract ZIP headers once for all mappers
+function parseResourcePack(zipBuffer: ArrayBuffer, packUrl?: string, useMers: boolean = false) {
+    const pack = new PackBuilder();
     const headers = extractHeaders(zipBuffer);
 
-    // 2. Run Texture parsing & Atlas building
-
     console.time("[Worker] textures");
-
-    const textureMapper = new TextureMapper(
-        zipBuffer,
-        headers,
-        blockTextures,
-        atlasTiles,
-        atlasLayers
-    );
+    const textureMapper = new TextureMapper(zipBuffer, headers, pack, useMers);
     textureMapper.parse();
+    const atlasBands = textureMapper.extractAtlasBands();
     console.timeEnd("[Worker] textures");
 
-    // 3. Run Geometry & 3D model parsing
-
     console.time("[Worker] geometry");
-    const geometryMapper = new GeometryMapper(
-        zipBuffer,
-        headers,
-        cubeGeometries,
-        blockModels
-    );
-
+    const geometryMapper = new GeometryMapper(zipBuffer, headers, pack);
     geometryMapper.parse();
     console.timeEnd("[Worker] geometry");
 
+    const cullingMapper = new CullingMapper(zipBuffer, headers, pack);
+    cullingMapper.parse();
+
+    const blockMapper = new EcsBlockMapper(pack);
+    blockMapper.parseFromZip(zipBuffer, headers);
+
+    const deltas = pack.extractDeltas();
+    const transferables: ArrayBuffer[] = [];
+    for (const delta of deltas) {
+        if (delta.buffer) transferables.push(delta.buffer);
+    }
+    for (const band of atlasBands) {
+        transferables.push(band.colorBuffer);
+        if (band.mersBuffer) transferables.push(band.mersBuffer);
+    }
+
     const response: WorkerResponse = {
         type: WorkerEventType.RESOURCE_PACK_PARSED,
-        packUrl: packUrl,
-        delta: ResourcePackIO.extractRecord(rp)
+        packUrl,
+        deltas,
+        unlinked: pack.unlinked,
+        atlasBands,
     };
 
-    // Transfer the delta buffers back to the main thread
-    self.postMessage(response, { transfer: response.delta.transferables });
+    self.postMessage(response, { transfer: transferables });
 }
