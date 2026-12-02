@@ -1,6 +1,6 @@
 import { CullingCondition } from "../parsers/cullingMapper";
 import { ArrayStorageUnit } from "../storage";
-import { ResourceRegistry } from "../storage/resourceRegistry";
+import { ResourceRegistry } from "../resourceRegistry";
 
 export class CullingLayerRegistry {
     public static readonly registryName = "cullingLayer";

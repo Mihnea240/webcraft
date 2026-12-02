@@ -59,34 +59,56 @@ export class BufferStorageUnit<TSchema extends Struct<any>, MetaType = void> imp
         return this.allocatedLength;
     }
 
-    public add(value?: Partial<any>, meta?: MetaType): number {
-        const id = this.allocatedLength;
-        this.allocatedLength++;
-
-        const requiredBytes = this.allocatedLength * this.elementStride;
+    public ensureSlotCapacity(requiredCount: number): void {
+        const requiredBytes = requiredCount * this.elementStride;
         if (requiredBytes > this._buffer.byteLength) {
-            let nextSize = this._buffer.byteLength * 2;
+            let nextSize = Math.max(this.elementStride, this._buffer.byteLength * 2);
             while (nextSize < requiredBytes) {
                 nextSize *= 2;
             }
             this.resizeBuffer(nextSize);
         }
+    }
 
-        // Zero out the newly allocated slot in the buffer to guarantee clean defaults
+    public writeAt(id: number, value?: Partial<any>, meta?: MetaType): void {
+        this.ensureSlotCapacity(id + 1);
+        if (id >= this.allocatedLength) {
+            this.allocatedLength = id + 1;
+        }
+
+        // Zero out the target slot first so recycled slots never retain stale bits
         const byteOffset = id * this.elementStride;
         new Uint8Array(this._buffer, byteOffset, this.elementStride).fill(0);
 
-        // Write packed binary struct data
         if (value !== undefined) {
             this.packer.byteOffset = byteOffset;
             Object.assign(this.packer.view, value);
         }
 
-        // Store metadata
-        if (this.useMetadata && meta !== undefined) {
-            this.setMeta(id, meta);
+        if (this.useMetadata) {
+            this.metadataTable[id] = meta as MetaType;
         }
+    }
 
+    public clearSlot(id: number): void {
+        if (id < 0 || id >= this.capacity) return;
+        const byteOffset = id * this.elementStride;
+        new Uint8Array(this._buffer, byteOffset, this.elementStride).fill(0);
+        if (this.useMetadata && id < this.metadataTable.length) {
+            this.metadataTable[id] = undefined as unknown as MetaType;
+        }
+    }
+
+    public reset(): void {
+        this.allocatedLength = 0;
+        if (this.useMetadata) {
+            this.metadataTable.length = 0;
+        }
+    }
+
+    public add(value?: Partial<any>, meta?: MetaType): number {
+        const id = this.allocatedLength;
+        this.writeAt(id, value, meta);
         return id;
     }
 

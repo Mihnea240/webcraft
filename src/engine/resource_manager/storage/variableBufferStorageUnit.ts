@@ -83,35 +83,61 @@ export class VariableBufferStorageUnit<T extends TypedArray, MetaType = void> im
         return this.allocatedLength;
     }
 
+    public ensureSlotCapacity(requiredElements: number): void {
+        this.ensureCapacity(requiredElements);
+    }
+
+    public writeAt(id: number, valueOrCount?: number | ArrayLike<number>, meta?: MetaType): void {
+        const count = valueOrCount === undefined
+            ? 0
+            : typeof valueOrCount === "number"
+                ? valueOrCount
+                : valueOrCount.length;
+        const requiredElements = id + 1 + count;
+        this.ensureCapacity(requiredElements);
+        if (requiredElements > this.allocatedLength) {
+            this.allocatedLength = requiredElements;
+        }
+
+        this.array[id] = count;
+        if (typeof valueOrCount === "number") {
+            this.array.fill(0, id + 1, id + 1 + count);
+        } else if (valueOrCount !== undefined && count > 0) {
+            this.array.set(valueOrCount, id + 1);
+        }
+
+        if (this.useMetadata) {
+            this.metadataTable[id] = meta as MetaType;
+        }
+    }
+
+    public clearSlot(id: number): void {
+        if (id < 0 || id >= this.array.length) return;
+        const count = this.array[id];
+        const end = Math.min(this.array.length, id + 1 + count);
+        this.array.fill(0, id, end);
+        if (this.useMetadata && id < this.metadataTable.length) {
+            this.metadataTable[id] = undefined as unknown as MetaType;
+        }
+    }
+
+    public reset(): void {
+        this.allocatedLength = 0;
+        this.size = 0;
+        if (this.useMetadata) {
+            this.metadataTable.length = 0;
+        }
+    }
+
     /**
      * Allocates and stores a variable-length entry in `length | elements` format,
      * accepting either an element count (`number`) or an array (`ArrayLike<number>`).
      * Returns the starting word offset (`id`).
      */
     public add(valueOrCount?: number | ArrayLike<number>, meta?: MetaType): number {
-        if (valueOrCount === undefined) {
-            throw new Error("VariableBufferStorageUnit requires an element count or array to determine length for allocation");
-        }
-
         const id = this.allocatedLength;
-        const count = typeof valueOrCount === "number" ? valueOrCount : valueOrCount.length;
-
-        this.allocatedLength += 1 + count;
+        this.writeAt(id, valueOrCount, meta);
         this.size++;
-
-        this.ensureCapacity(this.allocatedLength);
-
-        this.array[id] = count;
-        if (typeof valueOrCount === "number") {
-            this.array.fill(0, id + 1, id + 1 + count);
-        } else if (count > 0) {
-            this.array.set(valueOrCount, id + 1);
-        }
-
-        if (this.useMetadata && meta !== undefined) {
-            this.setMeta(id, meta);
-        }
-
         return id;
     }
 

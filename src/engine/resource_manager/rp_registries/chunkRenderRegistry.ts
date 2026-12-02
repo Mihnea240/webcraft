@@ -1,6 +1,6 @@
 import { InferCPUType } from "bitpacker";
 import { BufferStorageUnit } from "../storage/bufferStorageUnit";
-import { ResourceRegistry } from "../storage/resourceRegistry";
+import { ResourceRegistry } from "../resourceRegistry";
 
 import { Chunk } from "@engine/chunk";
 import { ChunkDataStruct } from "@engine/resource_manager/packing_schemas/rp";

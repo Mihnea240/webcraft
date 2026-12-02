@@ -78,6 +78,7 @@ export class GPUResourceManager {
 
     // Color & optional MERS Atlas Texture Array Binding (DataArrayTexture)
     public terrainTexture!: Three.DataArrayTexture;
+    public terrainTextureNode!: ReturnType<typeof texture>;
     public mersTexture?: Three.DataArrayTexture;
 
     public indexBuffer!: Three.BufferAttribute;
@@ -121,6 +122,7 @@ export class GPUResourceManager {
         this.terrainTexture.magFilter = Three.NearestFilter;
         this.terrainTexture.generateMipmaps = true;
         this.terrainTexture.needsUpdate = true;
+        this.terrainTextureNode = texture(this.terrainTexture);
     }
 
     /**
@@ -182,6 +184,11 @@ export class GPUResourceManager {
         this.terrainTexture.magFilter = Three.NearestFilter;
         this.terrainTexture.generateMipmaps = true;
         this.terrainTexture.needsUpdate = true;
+        if (this.terrainTextureNode) {
+            this.terrainTextureNode.value = this.terrainTexture;
+        } else {
+            this.terrainTextureNode = texture(this.terrainTexture);
+        }
     }
 
     public syncMersAtlas(registry: AtlasRegistry): void {

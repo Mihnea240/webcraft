@@ -23,6 +23,18 @@ export interface StorageUnit<ElementType, MetaType = void> {
     // Add a new resource to the storage unit, returning its ID (supports partial elements)
     add(value?: Partial<ElementType> | ElementType, meta?: MetaType): number;
 
+    /** Ensures backing capacity can hold at least `requiredCount` slots/elements. */
+    ensureSlotCapacity(requiredCount: number): void;
+
+    /** Zeroes/resets slot `id` and writes `value` and optional `meta` at `id`. */
+    writeAt(id: number, value?: Partial<ElementType> | ElementType, meta?: MetaType): void;
+
+    /** Clears slot `id` (zeroes binary bytes or clears array slot) and its metadata. */
+    clearSlot(id: number): void;
+
+    /** Resets logical length and metadata without reallocating backing buffers. */
+    reset(): void;
+
     // Simple callback invoked when backing buffer is reallocated
     onResize?: (newBuffer: ArrayBuffer) => void;
 }

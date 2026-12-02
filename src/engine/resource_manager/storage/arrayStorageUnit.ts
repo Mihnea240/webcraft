@@ -43,6 +43,32 @@ export class ArrayStorageUnit<ElementType, MetaType = void> implements StorageUn
         return this.data.length;
     }
 
+    public ensureSlotCapacity(_requiredCount: number): void {
+        // JS arrays grow dynamically
+    }
+
+    public writeAt(id: number, value?: Partial<ElementType> | ElementType, meta?: MetaType): void {
+        this.data[id] = value as ElementType;
+        if (this.useMetadata) {
+            this.metadata[id] = meta as MetaType;
+        }
+    }
+
+    public clearSlot(id: number): void {
+        if (id < 0 || id >= this.data.length) return;
+        this.data[id] = undefined as unknown as ElementType;
+        if (this.useMetadata && id < this.metadata.length) {
+            this.metadata[id] = undefined as unknown as MetaType;
+        }
+    }
+
+    public reset(): void {
+        this.data.length = 0;
+        if (this.useMetadata) {
+            this.metadata.length = 0;
+        }
+    }
+
     public add(value?: Partial<ElementType> | ElementType, meta?: MetaType): number {
         const id = this.data.length;
         this.data.push(value as ElementType);

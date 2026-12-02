@@ -1,11 +1,13 @@
 import * as Three from 'three/webgpu';
 import { storage } from 'three/tsl';
+import type { GpuBufferHandler } from '@engine/resource_manager/registry/registryDescriptor';
 
 /**
  * Encapsulates a WebGPU StorageBufferAttribute paired with its TSL StorageBufferNode.
- * Handles allocation, dynamic buffer swapping, subrange updates, and GPU commit flags.
+ * Implements GpuBufferHandler directly so Registries can push resize/write notifications
+ * without an extra wrapper class or duplicate CPU buffer copies.
  */
-export class StorageBufferBinding<T = any> {
+export class StorageBufferBinding<T = any> implements GpuBufferHandler {
     public attribute: Three.StorageBufferAttribute;
     public node: Three.StorageBufferNode<T>;
 
@@ -60,5 +62,16 @@ export class StorageBufferBinding<T = any> {
      */
     public commit(): void {
         this.attribute.needsUpdate = true;
+    }
+
+    /** GpuBufferHandler: rebind zero-copy view when backing ArrayBuffer resizes. */
+    public onResize(newBuffer: ArrayBuffer): void {
+        this.setFromBuffer(newBuffer);
+    }
+
+    /** GpuBufferHandler: mark written slot range dirty for partial GPU upload. */
+    public onWrite(startSlot: number, count: number): void {
+        this.addUpdateRange(startSlot * this.stride, count * this.stride);
+        this.commit();
     }
 }
