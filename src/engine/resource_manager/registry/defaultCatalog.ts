@@ -1,6 +1,5 @@
-import { BinaryBlockPermutation, STATIC_COMPONENT_COUNT, StaticComponentSlot } from "@engine/block/ecs";
-import { BlockModel } from "../rp_registries/blockModelRegistry";
-import type { CullingRule } from "../rp_registries/cullingRegistry";
+import { BinaryBlockPermutation, STATIC_COMPONENT_COUNT } from "@engine/block/ecs";
+import { FreeSlotAllocator, SlabAllocator } from "../allocators";
 import * as Constants from "../constants";
 import {
     AABBStruct,
@@ -11,19 +10,20 @@ import {
 import { CubeStruct } from "../packing_schemas/rp/cube";
 import { RandomOffsetStruct } from "../packing_schemas/rp/random_offset";
 import { TextureStruct } from "../packing_schemas/rp/texture";
-import { FreeSlotAllocator, SlabAllocator } from "../allocators";
+import { BlockModel } from "../rp_registries/blockModelRegistry";
+import type { CullingRule } from "../rp_registries/cullingRegistry";
 import {
     ArrayStorageUnit,
     BufferStorageUnit,
     TypedArrayStorageUnit,
     VariableBufferStorageUnit,
 } from "../storage";
-import { RegistryCatalog, registryCatalog } from "./registryCatalog";
 import {
     resolveAtlasTiles,
     resolveGeometryComponents,
     resolveWorldPermutations,
 } from "./defaultResolvers";
+import { RegistryCatalog, registryCatalog } from "./registryCatalog";
 
 export const CORE_REGISTRIES = {
     // Core Bucket 1 assets
@@ -48,7 +48,7 @@ export const CORE_REGISTRIES = {
     GEOMETRY_COMPONENT: "minecraft:geometry",
     MATERIAL_INSTANCES_COMPONENT: "minecraft:material_instances",
     WORLD_PERMUTATIONS: "worldPermutations",
-} as const;
+} as const; 
 
 /**
  * Registers the core context-scoped (Bucket 1) and world-scoped (Bucket 2) registries
@@ -60,7 +60,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.ATLAS_LAYERS,
         scope: "context",
-        storageKind: "atlas_2d",
         remeshScope: "chunk_mesh",
         createStorage: () => new ArrayStorageUnit(0, true),
         // 64 layers * 128 rows/layer, boundary=128 so no band crosses a layer
@@ -70,7 +69,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.BLOCK_TEXTURES,
         scope: "context",
-        storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
         onInit: (r) => { r.alloc(); },
         createStorage: () => new BufferStorageUnit(
@@ -84,7 +82,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.CUBE_GEOMETRIES,
         scope: "context",
-        storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
         onInit: (r) => { r.alloc(); },
         createStorage: () => new BufferStorageUnit(CubeStruct, 4096, true),
@@ -94,7 +91,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.BLOCK_MODELS,
         scope: "context",
-        storageKind: "array",
         remeshScope: "chunk_mesh",
         onInit: (r) => { r.alloc(new BlockModel()); },
         createStorage: () => new ArrayStorageUnit<BlockModel>(1024, false),
@@ -104,7 +100,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.CULLING_LAYERS,
         scope: "context",
-        storageKind: "array",
         remeshScope: "chunk_mesh",
         createStorage: () => new ArrayStorageUnit(64, false),
         createAllocator: () => new FreeSlotAllocator(256),
@@ -113,7 +108,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.CULLING,
         scope: "context",
-        storageKind: "array",
         remeshScope: "chunk_mesh",
         // Built-in slots: 0 = NONE, 1 = FULL_OPAQUE, 2 = FULL_LAYER
         onInit: (r) => { r.alloc([]); r.alloc([]); r.alloc([]); },
@@ -124,7 +118,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.BLOCK_TYPES,
         scope: "context",
-        storageKind: "array",
         remeshScope: "block_palette",
         onInit: (r) => { r.alloc(); },
         createStorage: () => new ArrayStorageUnit(1024, false),
@@ -135,9 +128,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.TRANSFORMATION_COMPONENT,
         scope: "context",
-        storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
-        componentSlotId: StaticComponentSlot.TRANSFORMATION,
         onInit: (r) => { r.alloc(); },
         createStorage: () => new TypedArrayStorageUnit(Uint8Array, 64, false, TransformationComponentStruct),
         createAllocator: () => new FreeSlotAllocator(65536),
@@ -146,9 +137,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.LIGHT_COMPONENT,
         scope: "context",
-        storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
-        componentSlotId: StaticComponentSlot.LIGHT,
         onInit: (r) => { r.alloc(); },
         createStorage: () => new TypedArrayStorageUnit(Uint8Array, 256, false, LightComponentStruct),
         createAllocator: () => new FreeSlotAllocator(256),
@@ -157,9 +146,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.COLLISION_BOX_COMPONENT,
         scope: "context",
-        storageKind: "variable_buffer",
         remeshScope: "none",
-        componentSlotId: StaticComponentSlot.COLLISION_BOX,
         onInit: (r) => { r.alloc(); },
         createStorage: () => new VariableBufferStorageUnit(Uint16Array, 2048, false),
         createAllocator: () => new SlabAllocator(65536),
@@ -168,9 +155,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.SELECTION_BOX_COMPONENT,
         scope: "context",
-        storageKind: "fixed_buffer",
         remeshScope: "none",
-        componentSlotId: StaticComponentSlot.SELECTION_BOX,
         onInit: (r) => { r.alloc(); },
         createStorage: () => new BufferStorageUnit(AABBStruct, 512, false),
         createAllocator: () => new FreeSlotAllocator(65536),
@@ -179,9 +164,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.RANDOM_OFFSET_COMPONENT,
         scope: "context",
-        storageKind: "fixed_buffer",
         remeshScope: "chunk_mesh",
-        componentSlotId: 6,
         onInit: (r) => { r.alloc(); },
         createStorage: () => new BufferStorageUnit(RandomOffsetStruct, 256, false),
         createAllocator: () => new FreeSlotAllocator(256),
@@ -190,9 +173,7 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.TAGS_COMPONENT,
         scope: "context",
-        storageKind: "variable_buffer",
         remeshScope: "none",
-        componentSlotId: 7,
         onInit: (r) => { r.alloc(); },
         createStorage: () => new VariableBufferStorageUnit(Uint16Array, 2048, false),
         createAllocator: () => new SlabAllocator(65536),
@@ -202,7 +183,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.ATLAS_TILES,
         scope: "world",
-        storageKind: "variable_buffer",
         dependencies: [CORE_REGISTRIES.BLOCK_TEXTURES],
         remeshScope: "chunk_mesh",
         createStorage: () => new VariableBufferStorageUnit(Uint16Array, 4096, false),
@@ -213,14 +193,12 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.GEOMETRY_COMPONENT,
         scope: "world",
-        storageKind: "fixed_buffer",
         dependencies: [
             CORE_REGISTRIES.BLOCK_MODELS,
             CORE_REGISTRIES.CULLING,
             CORE_REGISTRIES.CULLING_LAYERS,
         ],
         remeshScope: "chunk_mesh",
-        componentSlotId: StaticComponentSlot.GEOMETRY,
         onInit: (r) => {
             r.alloc({
                 model_id: 0,
@@ -238,13 +216,11 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.MATERIAL_INSTANCES_COMPONENT,
         scope: "world",
-        storageKind: "variable_buffer",
         dependencies: [
             CORE_REGISTRIES.ATLAS_TILES,
             CORE_REGISTRIES.GEOMETRY_COMPONENT,
         ],
         remeshScope: "chunk_mesh",
-        componentSlotId: StaticComponentSlot.MATERIAL_INSTANCES,
         onInit: (r) => { r.alloc(); },
         createStorage: () => new VariableBufferStorageUnit(Uint16Array, 4096, false),
         createAllocator: () => new SlabAllocator(65536),
@@ -253,7 +229,6 @@ export function registerDefaultRegistries(catalog: RegistryCatalog = registryCat
     catalog.register({
         name: CORE_REGISTRIES.WORLD_PERMUTATIONS,
         scope: "world",
-        storageKind: "array",
         dependencies: [
             CORE_REGISTRIES.BLOCK_TYPES,
             CORE_REGISTRIES.GEOMETRY_COMPONENT,

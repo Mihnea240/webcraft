@@ -1,6 +1,8 @@
-import * as Three from "three/webgpu";
+import { StaticComponentSlot } from "@engine/block/ecs";
 import { GPUResourceManager } from "@engine/render/resources/gpuResourceManager";
+import * as Three from "three/webgpu";
 import * as Constants from "./constants";
+import type { ParsedBlockTypeDef } from "./parsers/ecsBlockMapper";
 import type { AtlasWorkerBand } from "./parsers/textureMapper";
 import {
     CORE_REGISTRIES,
@@ -15,8 +17,6 @@ import {
     RegistryId,
     RegistryName,
 } from "./registry";
-import { StaticComponentSlot } from "@engine/block/ecs";
-import type { ParsedBlockTypeDef } from "./parsers/ecsBlockMapper";
 import type { BlockModel } from "./rp_registries/blockModelRegistry";
 import { WorkerEntryPoint } from "./worker/main";
 
@@ -139,7 +139,6 @@ export class AssetContext {
             url,
             activeWorldRefCount: 0,
             resident: true,
-            lastActiveTimestamp: performance.now(),
             templates: new Map<RegistryId, unknown[]>(),
             definedRegistries: new Set<RegistryId>(),
         };

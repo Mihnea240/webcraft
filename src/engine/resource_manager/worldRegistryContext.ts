@@ -22,6 +22,7 @@ import {
 export class WorldRegistryContext {
     public readonly catalog: RegistryCatalog;
     public configuredStack: PackStackSlot[] = [];
+    private cachedActivePackIds: PackId[] = [];
 
     /** World-scoped Bucket 2 registries indexed by RegistryId (sparse for context-scoped IDs). */
     public readonly registries: (Registry<any, any> | undefined)[] = [];
@@ -41,14 +42,14 @@ export class WorldRegistryContext {
         }
     }
 
-    public get activePackIds(): PackId[] {
-        const ids: PackId[] = [];
-        for (const slot of this.configuredStack) {
-            if (slot.enabled) {
-                ids.push(slot.packId);
-            }
-        }
-        return ids;
+    private refreshActivePackIds(): void {
+        this.cachedActivePackIds = this.configuredStack
+            .filter(slot => slot.enabled)
+            .map(slot => slot.packId);
+    }
+
+    public get activePackIds(): readonly PackId[] {
+        return this.cachedActivePackIds;
     }
 
     public get activePacks(): LoadedPack[] {
@@ -132,6 +133,7 @@ export class WorldRegistryContext {
     public setPackStack(nextStack: PackStackSlot[]): RegistryDescriptor<any, any>[] {
         const prevActive = new Set(this.activePackIds);
         this.configuredStack = nextStack.map(s => ({ ...s }));
+        this.refreshActivePackIds();
         const nextActive = new Set(this.activePackIds);
 
         const touched = new Set<RegistryId>();
@@ -151,7 +153,6 @@ export class WorldRegistryContext {
                 const pack = this.assetContext.loadedPacks.get(packId);
                 if (pack) {
                     pack.activeWorldRefCount++;
-                    pack.lastActiveTimestamp = performance.now();
                     for (const regId of pack.definedRegistries) touched.add(regId);
                 }
             }
@@ -166,12 +167,12 @@ export class WorldRegistryContext {
         if (!slot || slot.enabled === enabled) return [];
 
         slot.enabled = enabled;
+        this.refreshActivePackIds();
         const pack = this.assetContext.loadedPacks.get(slot.packId);
         if (!pack) return [];
 
         if (enabled) {
             pack.activeWorldRefCount++;
-            pack.lastActiveTimestamp = performance.now();
         } else {
             pack.activeWorldRefCount = Math.max(0, pack.activeWorldRefCount - 1);
         }
@@ -189,6 +190,7 @@ export class WorldRegistryContext {
 
         const [slot] = this.configuredStack.splice(oldIndex, 1);
         this.configuredStack.splice(clamped, 0, slot);
+        this.refreshActivePackIds();
 
         const pack = this.assetContext.loadedPacks.get(slot.packId);
         if (!slot.enabled || !pack) return [];

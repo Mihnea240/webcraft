@@ -6,13 +6,6 @@ export type RegistryId = number;
 export type RegistryName = string;
 export type RegistryScope = "context" | "world";
 
-export type StorageKind =
-    | "marker"
-    | "fixed_buffer"
-    | "variable_buffer"
-    | "array"
-    | "atlas_2d";
-
 export type RemeshScope =
     | "none"
     | "chunk_mesh"
@@ -35,16 +28,13 @@ export interface GpuBufferHandler {
 export interface RegistryDescriptorInput<E = any, M = void> {
     readonly name: RegistryName;
     readonly scope: RegistryScope;
-    readonly storageKind: StorageKind;
     readonly dependencies?: readonly RegistryName[];
     readonly remeshScope?: RemeshScope;
-    readonly componentSlotId?: number;
     /** Optional initialization hook run when creating or resetting a main-thread registry (skipped in workers/PackBuilder). */
     readonly onInit?: (registry: Registry<E, M>) => void;
 
     createStorage: () => StorageUnit<E, M>;
     createAllocator: () => SlotAllocator;
-    createRegistry?: (descriptor: RegistryDescriptor<E, M>, runInit?: boolean) => Registry<E, M>;
     resolve?: (worldCtx: any, packs: readonly any[]) => void;
 }
 

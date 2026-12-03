@@ -26,7 +26,6 @@ export interface LoadedPack {
     readonly url: string;
     activeWorldRefCount: number;
     resident: boolean;
-    lastActiveTimestamp: number;
 
     /** Bucket 2 unlinked raw templates carried by this pack, keyed by RegistryId. */
     readonly templates: Map<RegistryId, unknown[]>;

@@ -62,9 +62,7 @@ export class RegistryCatalog {
         descriptor: RegistryDescriptor<E, M>,
         runInit: boolean = true
     ): Registry<E, M> {
-        return descriptor.createRegistry
-            ? descriptor.createRegistry(descriptor, runInit)
-            : new Registry<E, M>(descriptor, runInit);
+        return new Registry<E, M>(descriptor, runInit);
     }
 
     /**
