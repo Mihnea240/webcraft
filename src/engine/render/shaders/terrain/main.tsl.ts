@@ -22,7 +22,7 @@ import {
     TslTextureType
 } from '../../resources/gpuResourceManager';
 
-import { CUBE_VERTICES_ARRAY, NORMALS_ARRAY, QUAD_UVS_ARRAY } from './constants.tsl';
+import { CUBE_VERTICES_ARRAY, FACE_DIMMING_ARRAY, NORMALS_ARRAY, QUAD_UVS_ARRAY } from './constants.tsl';
 
 import * as Constants from "@engine/resource_manager/constants";
 import { applyQuaternion, extractQuaternionFromPacked } from './transform.tsl';
@@ -60,6 +60,7 @@ export function createTerrainMaterial(nodes: TerrainShaderNodes): Three.MeshBasi
     const vUv = varying(vec2(0.0), "vUv");
     const vLayer = varying(int(0), "vLayer");
     const vNormal = varying(vec3(0.0), "vNormal");
+    const vDescreteNormal = varying(uint(0), "vDescreteNormal");
     // const vLighting = varying(float(1.0), "vLighting"); 
 
     // =========================================================================
@@ -120,7 +121,7 @@ export function createTerrainMaterial(nodes: TerrainShaderNodes): Three.MeshBasi
         vUv.assign(uv);
         vLayer.assign(int(textureView.atlas_w));
         vNormal.assign(transformedNormal);
- 
+        vDescreteNormal.assign(normalId);
         return finalVertex;
     });
 
@@ -135,6 +136,7 @@ export function createTerrainMaterial(nodes: TerrainShaderNodes): Three.MeshBasi
         // Apply interpolated vertex lighting & shadows
         // const finalRgb = texColor.rgb.mul(vLighting);
         const linearRgb = sRGBTransferEOTF(texColor.rgb) as Three.Node<"vec3">;
+        linearRgb.mulAssign(FACE_DIMMING_ARRAY.element(vDescreteNormal)); // Apply face dimming based on normal direction
 
         return linearRgb; // Visible white color for test
     });

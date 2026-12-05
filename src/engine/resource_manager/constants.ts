@@ -14,7 +14,7 @@ export const MAX_TEXTURE_DESCRIPTOR_COUNT = 65536 * 2; // 65536 descriptors, 2 b
 
 //Quad limits
 export const INITIAL_QUAD_BUFFER_SIZE = 2_000_000 * 4; // 2 million quads, 4 u32s each
-export const QUAD_BUFFER_BLOCK_SIZE = 4096; //4096 or 256 quads units for the allocator
+export const QUAD_BUFFER_BLOCK_SIZE = 256; // 512 quads per allocator block (fits 10k+ chunks inside 8M quad buffer)
 
 //Chunk limits
 export const CHUNK_SIZE = 16;

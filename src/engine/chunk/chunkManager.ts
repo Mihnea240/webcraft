@@ -89,11 +89,11 @@ export class ChunkManager {
         }
     }
 
-    meshChunks(budget?: number) {
-        if (this.dirtyChunks.size === 0) return;
+    meshChunks(budget?: number): number {
+        if (this.dirtyChunks.size === 0) return 0;
 
         const gpuResources = this.world.assetContext?.gpuResources;
-        if (!gpuResources) return;
+        if (!gpuResources) return 0;
         const scene = this.world.sceneManager.scene;
         let meshedCount = 0;
 
@@ -113,7 +113,6 @@ export class ChunkManager {
             const chunkId = this.chunkRegistry.registerChunk(chunk, size);
             const meta = this.chunkRegistry.storage.getMeta(chunkId)!;
 
-            console.log(`[ChunkManager] Meshed chunk at (${chunk.worldPosition.join(", ")}) with ${size} quads.`);
             if (size > 0) {
                 this.world.worldGpuResources.uploadQuads(meta.quadOffset, quadBuffer);
             }
@@ -149,5 +148,6 @@ export class ChunkManager {
         if (meshedCount > 0) {
             this.world.worldGpuResources.commit();
         }
+        return meshedCount;
     }
 }

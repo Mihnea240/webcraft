@@ -60,7 +60,11 @@ export class GPUResourceManager {
             if (!adapter) {
                 throw new Error("[GPUResourceManager] No suitable WebGPU adapter found.");
             }
-            const device = await adapter.requestDevice();
+            const requiredFeatures: GPUFeatureName[] = [];
+            if (adapter.features.has("timestamp-query")) {
+                requiredFeatures.push("timestamp-query");
+            }
+            const device = await adapter.requestDevice({ requiredFeatures });
             GPUResourceManager._device = device;
             return device;
         })();

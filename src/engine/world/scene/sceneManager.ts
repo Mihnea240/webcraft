@@ -1,4 +1,5 @@
 import { PlayerRegistry } from "@engine/player/playerRegistry";
+import { RenderProfiler } from "@engine/render/renderProfiler";
 import { GPUResourceManager } from "@engine/render/resources/gpuResourceManager";
 import Stats from "three/addons/libs/stats.module.js";
 import * as THREE from "three/webgpu";
@@ -24,6 +25,7 @@ export class SceneManager {
     gridHelper = new THREE.GridHelper(96, 96, 0xff4444, 0x444444);
 
     public options: SceneOptions = {};
+    public readonly profiler = new RenderProfiler();
     private stats?: Stats;
     private atlasPlaneMesh?: THREE.Mesh;
 
@@ -45,6 +47,7 @@ export class SceneManager {
         this.renderer = new THREE.WebGPURenderer({
             device,
             antialias: true,
+            trackTimestamp: true,
             powerPreference: this.options.powerPreference || "low-power",
         });
 
@@ -116,6 +119,7 @@ export class SceneManager {
 
     beginFrame() {
         this.stats?.begin();
+        this.profiler.beginFrame();
     }
 
     endFrame() {
@@ -123,6 +127,7 @@ export class SceneManager {
     }
 
     render(playerRegistry: PlayerRegistry, delta: number = 0) {
+        this.profiler.beginRender();
         for (const player of playerRegistry.getPlayers()) {
             player.renderWorld(delta);
 
@@ -131,6 +136,7 @@ export class SceneManager {
                 this.renderer.render(this.scene, player.camera);
             }
         }
+        this.profiler.endRender(this.renderer);
     }
 
     showSelectionMesh(hit?: RaycastHit) {
