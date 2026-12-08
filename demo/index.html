@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>WebCraft TS Demo</title>
+
+	<link rel="preload" href="../assets/addon.zip" as="fetch" crossorigin="anonymous" />
+
+  <script type="module" crossorigin src="../assets/demo-CTibDL9B.js"></script>
+  <link rel="stylesheet" crossorigin href="../assets/demo-pF6yn75b.css">
+</head>
+
+<body>
+	<webcraft-pack packs="../assets/addon.zip">
+		<webcraft-world world-id="demo-world" show-stats show-grid show-axis>
+			<webcraft-player player-id="steve">
+				<!-- Pixel-perfect CSS crosshair cross -->
+				<div slot="crosshair" class="crosshair-cross"></div>
+			</webcraft-player>
+			<webcraft-profiler></webcraft-profiler>
+		</webcraft-world>
+	</webcraft-pack>
+</body>
+
+</html>
